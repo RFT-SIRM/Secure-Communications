@@ -225,7 +225,7 @@ class RepositoryStructureTests(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("runs-on: ${{ matrix.os }}", workflow)
         self.assertIn("os: ubuntu-latest", workflow)
-        self.assertIn("os: macos-latest", workflow)
+        self.assertIn("os: macos-26-intel", workflow)
         self.assertIn("os: windows-latest", workflow)
         self.assertGreaterEqual(workflow.count("shell: bash"), 4)
 
