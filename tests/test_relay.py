@@ -278,8 +278,9 @@ class RelayHTTPTests(unittest.TestCase):
         box = self.create_mailbox()
         old_idle = relay_server.MAX_BODY_IDLE_SECONDS
         old_duration = relay_server.MAX_BODY_DURATION_SECONDS
-        # Keep the idle timeout longer than the absolute receive deadline so
-        # this test isolates the total-duration guard on every hosted runner.
+        # The idle timeout is longer than the absolute receive deadline.
+        # Stop writing before the server deadline so client-side TCP reset
+        # behavior cannot discard the server's HTTP 408 response.
         relay_server.MAX_BODY_IDLE_SECONDS = 1.0
         relay_server.MAX_BODY_DURATION_SECONDS = 0.45
         try:
@@ -296,14 +297,11 @@ class RelayHTTPTests(unittest.TestCase):
                     "Connection: close\r\n\r\n"
                 ).encode("ascii")
                 sock.sendall(request + b"a")
-                started = time.monotonic()
-                while time.monotonic() - started < 0.7:
-                    time.sleep(0.08)
-                    try:
-                        sock.sendall(b"x")
-                    except OSError:
-                        # The server may close immediately after its deadline.
-                        break
+                time.sleep(0.1)
+                sock.sendall(b"b")
+                # Last byte is less than 0.2 s after start, but the
+                # absolute deadline is 0.45 s and idle timeout is 1.0 s.
+                time.sleep(0.55)
                 response = bytearray()
                 while True:
                     try:
