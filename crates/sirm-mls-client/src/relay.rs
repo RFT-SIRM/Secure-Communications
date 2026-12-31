@@ -551,7 +551,7 @@ mod tests {
     #[test]
     fn relay_url_rejects_embedded_secrets_and_non_root_paths() {
         assert!(RelayClient::new("https://user:pass@relay.example.test").is_err());
-        assert!(RelayClient::new("https://@relay.example.test").is_err());
+        assert!(RelayClient::new("https://user@relay.example.test").is_err());
         assert!(RelayClient::new("https://relay.example.test/api").is_err());
         assert!(RelayClient::new("https://relay.example.test/?token=secret").is_err());
         assert!(RelayClient::new("https://relay.example.test/#fragment").is_err());
