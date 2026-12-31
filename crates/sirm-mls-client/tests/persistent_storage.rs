@@ -193,7 +193,8 @@ fn persistent_database_is_encrypted_at_rest_and_requires_the_correct_key() {
     let identity = b"sqlcipher-at-rest-test-device";
 
     {
-        let client = open_profile(&directory, identity);
+        let client = open_profile(&directory, identity)
+            .expect("create SQLCipher test profile");
         drop(client);
     }
 
