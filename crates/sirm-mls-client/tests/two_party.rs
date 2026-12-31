@@ -92,7 +92,7 @@ fn message_and_identity_bounds_are_enforced_before_protocol_processing() {
         .create_application_message(&vec![0; MAX_APPLICATION_MESSAGE_BYTES + 1])
         .is_err());
     assert!(alice
-        .join_group(&vec![0; MAX_MLS_MESSAGE_BYTES + 1])
+        .join_group(&vec![0; MAX_MLS_MESSAGE_BYTES + 1], b"inviter")
         .is_err());
 }
 
