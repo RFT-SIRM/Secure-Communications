@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -55,13 +56,14 @@ class RelayStoreTests(unittest.TestCase):
         self.mailbox = self.store.create_mailbox()
 
     def test_database_schema_version_is_explicit(self):
-        with self.store._connect() as con:
+        with closing(self.store._connect()) as con:
             self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], 1)
 
     def test_refuses_a_newer_database_schema(self):
         database = Path(self.tmp.name) / "future.sqlite3"
-        with sqlite3.connect(database) as con:
+        with closing(sqlite3.connect(database)) as con:
             con.execute("PRAGMA user_version = 99")
+            con.commit()
         if os.name == "posix":
             database.chmod(0o600)
         with self.assertRaisesRegex(RuntimeError, "unsupported relay database schema version"):
@@ -75,7 +77,7 @@ class RelayStoreTests(unittest.TestCase):
             self.assertEqual(parent_mode & 0o700, 0o700)
             self.assertEqual(database_mode & 0o077, 0)
             self.assertEqual(database_mode & 0o600, 0o600)
-        with self.store._connect() as con:
+        with closing(self.store._connect()) as con:
             row = con.execute(
                 "SELECT writer_hash, reader_hash FROM mailboxes WHERE mailbox_id = ?",
                 (self.mailbox.mailbox_id,),
@@ -104,14 +106,14 @@ class RelayStoreTests(unittest.TestCase):
         self.clock.value += self.limits.mailbox_ttl_seconds + 1
         with self.assertRaises(MailboxNotFound):
             self.store.authorize_writer(self.mailbox.mailbox_id, "A" * 43)
-        with self.store._connect() as con:
+        with closing(self.store._connect()) as con:
             count = con.execute(
                 "SELECT COUNT(*) FROM mailboxes WHERE mailbox_id = ?",
                 (self.mailbox.mailbox_id,),
             ).fetchone()[0]
         self.assertEqual(count, 1)
         self.store.create_mailbox()
-        with self.store._connect() as con:
+        with closing(self.store._connect()) as con:
             count = con.execute(
                 "SELECT COUNT(*) FROM mailboxes WHERE mailbox_id = ?",
                 (self.mailbox.mailbox_id,),

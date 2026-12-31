@@ -47,7 +47,7 @@ class RepositoryStructureTests(unittest.TestCase):
     def test_exactly_ten_badges_are_used_and_present(self) -> None:
         readme = README.read_text(encoding="utf-8")
         used = re.findall(r'<img\s+[^>]*src="(docs/badges/[^"]+\.svg)"', readme)
-        available = sorted(str(path.relative_to(ROOT)) for path in (ROOT / "docs" / "badges").glob("*.svg"))
+        available = sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / "docs" / "badges").glob("*.svg"))
 
         self.assertEqual(len(used), 10, "README must display exactly ten project badges")
         self.assertEqual(len(set(used)), 10, "README badge paths must be unique")
