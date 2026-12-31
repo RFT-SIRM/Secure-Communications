@@ -4,11 +4,7 @@
 //! encrypted SQLite profile storage and transactional MLS state transitions.
 //! The sibling relay module transports opaque envelopes only.
 
-use std::{
-    fmt,
-    path::Path,
-    sync::Arc,
-};
+use std::{fmt, path::Path, sync::Arc};
 
 use openmls::prelude::{tls_codec::*, *};
 use openmls_basic_credential::SignatureKeyPair;
@@ -482,9 +478,7 @@ where
         operation: impl FnOnce(&mut MlsGroup, &P, &SignatureKeyPair) -> Result<T>,
     ) -> Result<T> {
         let Some(group_id) = self.group.as_ref().map(|group| group.group_id().clone()) else {
-            return Err(MlsClientError::new(
-                "client has not joined an MLS group",
-            ));
+            return Err(MlsClientError::new("client has not joined an MLS group"));
         };
 
         let Some(connection) = self.transaction_connection.clone() else {

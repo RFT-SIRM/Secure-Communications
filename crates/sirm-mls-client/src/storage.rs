@@ -57,9 +57,7 @@ impl Codec for EncryptedJsonCodec {
         encrypt_blob(&plaintext, STORAGE_MAGIC, STORAGE_AAD)
     }
 
-    fn from_slice<T: DeserializeOwned>(
-        encoded: &[u8],
-    ) -> std::result::Result<T, Self::Error> {
+    fn from_slice<T: DeserializeOwned>(encoded: &[u8]) -> std::result::Result<T, Self::Error> {
         let plaintext = Zeroizing::new(decrypt_blob(encoded, STORAGE_MAGIC, STORAGE_AAD)?);
         serde_json::from_slice(&plaintext).map_err(io::Error::other)
     }
@@ -122,11 +120,9 @@ impl SqliteMlsProvider {
         })?;
 
         let database_path = data_directory.join("mls-state.sqlite3");
-        let new_database =
-            prepare_private_file(&database_path).map_err(MlsClientError::new)?;
+        let new_database = prepare_private_file(&database_path).map_err(MlsClientError::new)?;
 
-        let mut connection =
-            Connection::open(&database_path).map_err(MlsClientError::new)?;
+        let mut connection = Connection::open(&database_path).map_err(MlsClientError::new)?;
         connection
             .busy_timeout(Duration::from_secs(5))
             .map_err(MlsClientError::new)?;
@@ -147,12 +143,8 @@ impl SqliteMlsProvider {
         // the shared provider used by OpenMLS and the transaction boundary.
         {
             let mut migrations =
-                SqliteStorageProvider::<EncryptedJsonCodec, &mut Connection>::new(
-                    &mut connection,
-                );
-            migrations
-                .run_migrations()
-                .map_err(MlsClientError::new)?;
+                SqliteStorageProvider::<EncryptedJsonCodec, &mut Connection>::new(&mut connection);
+            migrations.run_migrations().map_err(MlsClientError::new)?;
         }
 
         connection
@@ -198,7 +190,9 @@ impl SqliteMlsProvider {
         };
 
         if payload.len() > MAX_METADATA_BYTES + 64 {
-            return Err(MlsClientError::new("encrypted MLS profile metadata exceeds its size limit"));
+            return Err(MlsClientError::new(
+                "encrypted MLS profile metadata exceeds its size limit",
+            ));
         }
         let plaintext = Zeroizing::new(
             decrypt_blob(&payload, METADATA_MAGIC, METADATA_AAD).map_err(MlsClientError::new)?,
@@ -218,7 +212,6 @@ impl SqliteMlsProvider {
         }
         Ok(Some(metadata))
     }
-
 }
 
 impl OpenMlsProviderTrait for SqliteMlsProvider {
@@ -253,7 +246,9 @@ pub(crate) fn store_client_metadata(
 
     let plaintext = Zeroizing::new(serde_json::to_vec(metadata).map_err(MlsClientError::new)?);
     if plaintext.len() > MAX_METADATA_BYTES {
-        return Err(MlsClientError::new("MLS client metadata exceeds its size limit"));
+        return Err(MlsClientError::new(
+            "MLS client metadata exceeds its size limit",
+        ));
     }
     let payload =
         encrypt_blob(&plaintext, METADATA_MAGIC, METADATA_AAD).map_err(MlsClientError::new)?;
@@ -355,14 +350,12 @@ fn validate_storage_key() -> io::Result<()> {
 }
 
 fn load_storage_key() -> io::Result<Zeroizing<[u8; 32]>> {
-    let encoded = Zeroizing::new(
-        env::var(KEY_ENVIRONMENT_VARIABLE).map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("{KEY_ENVIRONMENT_VARIABLE} must contain a 256-bit storage key"),
-            )
-        })?,
-    );
+    let encoded = Zeroizing::new(env::var(KEY_ENVIRONMENT_VARIABLE).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("{KEY_ENVIRONMENT_VARIABLE} must contain a 256-bit storage key"),
+        )
+    })?);
     let bytes = encoded.as_bytes();
     if bytes.len() != 64 || !bytes.is_ascii() {
         return Err(io::Error::new(
@@ -374,10 +367,16 @@ fn load_storage_key() -> io::Result<Zeroizing<[u8; 32]>> {
     let mut key = [0_u8; 32];
     for index in 0..32 {
         let high = decode_hex_nibble(bytes[index * 2]).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, "storage key is not valid hexadecimal")
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "storage key is not valid hexadecimal",
+            )
         })?;
         let low = decode_hex_nibble(bytes[index * 2 + 1]).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, "storage key is not valid hexadecimal")
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "storage key is not valid hexadecimal",
+            )
         })?;
         key[index] = (high << 4) | low;
     }
@@ -399,7 +398,13 @@ fn encrypt_blob(plaintext: &[u8], magic: &[u8; 8], aad: &[u8]) -> io::Result<Vec
 
     let nonce = Nonce::generate();
     let ciphertext = cipher
-        .encrypt(&nonce, Payload { msg: plaintext, aad })
+        .encrypt(
+            &nonce,
+            Payload {
+                msg: plaintext,
+                aad,
+            },
+        )
         .map_err(|_| io::Error::other("AES-256-GCM encryption failed"))?;
 
     let mut output = Vec::with_capacity(magic.len() + NONCE_BYTES + ciphertext.len());
@@ -462,8 +467,7 @@ mod tests {
                 .any(|window| window == value.as_bytes()),
             "plaintext must not appear in the encoded record"
         );
-        let decoded: String =
-            EncryptedJsonCodec::from_slice(&encoded).expect("decrypt value");
+        let decoded: String = EncryptedJsonCodec::from_slice(&encoded).expect("decrypt value");
         assert_eq!(decoded, value);
 
         let mut modified = encoded;

@@ -133,12 +133,11 @@ fn persistent_profile_rejects_identity_substitution() {
     );
 }
 
-
 #[test]
 fn profile_lock_prevents_concurrent_open() {
     let directory = TestDirectory::new();
-    let first = PersistentMlsClient::open(directory.path(), b"locked-device")
-        .expect("open first client");
+    let first =
+        PersistentMlsClient::open(directory.path(), b"locked-device").expect("open first client");
 
     assert!(
         PersistentMlsClient::open(directory.path(), b"locked-device").is_err(),
