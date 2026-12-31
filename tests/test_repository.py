@@ -281,6 +281,8 @@ class RepositoryStructureTests(unittest.TestCase):
             "ContentType::Application",
             "MAX_MLS_MESSAGE_BYTES",
             "MAX_APPLICATION_MESSAGE_BYTES",
+            "incoming application message exceeds",
+            "rejects_authenticated_application_payloads_over_the_inbound_limit",
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, source)

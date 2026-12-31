@@ -294,7 +294,15 @@ impl MlsClient {
             .map_err(MlsClientError::new)?;
 
         match processed.into_content() {
-            ProcessedMessageContent::ApplicationMessage(message) => Ok(message.into_bytes()),
+            ProcessedMessageContent::ApplicationMessage(message) => {
+                let plaintext = message.into_bytes();
+                if plaintext.len() > MAX_APPLICATION_MESSAGE_BYTES {
+                    return Err(MlsClientError::new(format!(
+                        "incoming application message exceeds {MAX_APPLICATION_MESSAGE_BYTES} bytes"
+                    )));
+                }
+                Ok(plaintext)
+            }
             _ => Err(MlsClientError::new(
                 "received MLS control content; private application messages only",
             )),
@@ -329,4 +337,35 @@ fn validate_wire_size(bytes: &[u8]) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_authenticated_application_payloads_over_the_inbound_limit() {
+        let mut alice = MlsClient::new(b"alice-device-1").expect("create Alice");
+        let mut bob = MlsClient::new(b"bob-device-1").expect("create Bob");
+        let key_package = bob.create_key_package().expect("create Bob KeyPackage");
+        let invitation = alice
+            .create_group_and_invite(&key_package, b"bob-device-1")
+            .expect("create group and invite Bob");
+        bob.join_group(&invitation.welcome, b"alice-device-1")
+            .expect("join Bob");
+
+        // Bypass the client's outbound payload cap to model an authenticated
+        // peer that sends a larger, otherwise-valid MLS application message.
+        let oversized = vec![0_u8; MAX_APPLICATION_MESSAGE_BYTES + 1];
+        let wire_message = alice
+            .group
+            .as_mut()
+            .expect("Alice group")
+            .create_message(&alice.provider, &alice.signature_keys, &oversized)
+            .expect("create oversized test message")
+            .to_bytes()
+            .expect("serialize oversized test message");
+
+        assert!(bob.process_application_message(&wire_message).is_err());
+    }
 }

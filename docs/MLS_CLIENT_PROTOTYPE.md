@@ -34,7 +34,7 @@ The upstream security review status and vulnerability remediation must be evalua
 - Stages the Welcome, checks its verified sender credential against the expected inviter label, then joins the new client and enables the Ratchet Tree Extension.
 - Encrypts and authenticates private application messages with OpenMLS; public MLS wire messages and control contents are not accepted as application payloads.
 - Rejects malformed, oversized, tampered, and replayed application messages.
-- Bounds MLS wire messages to 256 KiB and application payloads to 128 KiB, leaving room below the relay's 256 KiB envelope limit.
+- Bounds MLS wire messages to 256 KiB and enforces the 128 KiB application payload limit on both send and receive, leaving room below the relay's 256 KiB envelope limit.
 
 The Rust CI workflow runs format checks, Clippy, the tests, and the runnable two-member example on Ubuntu, Windows, and macOS.
 
