@@ -4,7 +4,7 @@
 //! encrypted SQLite profile storage and transactional MLS state transitions.
 //! The sibling relay module transports opaque envelopes only.
 
-use std::{fmt, path::Path, sync::Arc};
+use std::{fmt, path::Path, rc::Rc};
 
 use openmls::prelude::{tls_codec::*, *};
 use openmls_basic_credential::SignatureKeyPair;
@@ -75,7 +75,7 @@ where
     credential: CredentialWithKey,
     identity: Vec<u8>,
     group: Option<MlsGroup>,
-    transaction_connection: Option<Arc<Connection>>,
+    transaction_connection: Option<Rc<Connection>>,
 }
 
 /// Persistent local MLS client backed by an encrypted SQLite profile.
@@ -157,7 +157,7 @@ impl PersistentMlsClient {
                 credential,
                 identity: identity.to_vec(),
                 group: None,
-                transaction_connection: Some(Arc::clone(&connection)),
+                transaction_connection: Some(Rc::clone(&connection)),
             };
             client.persist_metadata(None)?;
             transaction.commit().map_err(MlsClientError::new)?;

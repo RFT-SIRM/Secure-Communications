@@ -10,7 +10,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io,
     path::Path,
-    sync::Arc,
+    rc::Rc,
     time::Duration,
 };
 
@@ -80,7 +80,7 @@ pub(crate) struct ClientMetadata {
 /// Cloneable handle that lets OpenMLS storage and the client transaction boundary
 /// borrow the same SQLite connection.
 #[derive(Clone)]
-pub struct SharedConnection(Arc<Connection>);
+pub struct SharedConnection(Rc<Connection>);
 
 impl Borrow<Connection> for SharedConnection {
     fn borrow(&self) -> &Connection {
@@ -90,7 +90,7 @@ impl Borrow<Connection> for SharedConnection {
 
 pub struct SqliteMlsProvider {
     crypto: OpenMlsRustCrypto,
-    connection: Arc<Connection>,
+    connection: Rc<Connection>,
     storage: SqliteStorageProvider<EncryptedJsonCodec, SharedConnection>,
     _lock_file: File,
     new_database: bool,
@@ -156,9 +156,9 @@ impl SqliteMlsProvider {
             ))
             .map_err(MlsClientError::new)?;
 
-        let connection = Arc::new(connection);
+        let connection = Rc::new(connection);
         let storage = SqliteStorageProvider::<EncryptedJsonCodec, SharedConnection>::new(
-            SharedConnection(Arc::clone(&connection)),
+            SharedConnection(Rc::clone(&connection)),
         );
 
         Ok(Self {
@@ -170,8 +170,8 @@ impl SqliteMlsProvider {
         })
     }
 
-    pub(crate) fn connection(&self) -> Arc<Connection> {
-        Arc::clone(&self.connection)
+    pub(crate) fn connection(&self) -> Rc<Connection> {
+        Rc::clone(&self.connection)
     }
 
     pub(crate) fn is_new_database(&self) -> bool {
