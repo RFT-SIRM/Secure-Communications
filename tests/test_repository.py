@@ -264,5 +264,31 @@ class RepositoryStructureTests(unittest.TestCase):
         )
 
 
+    def test_release_assets_workflow_is_tag_verified_and_scoped(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "release-assets.yml").read_text(encoding="utf-8")
+        self.assertIn("release:", workflow)
+        self.assertIn("types:", workflow)
+        self.assertIn("- published", workflow)
+        self.assertIn("contents: read", workflow)
+        self.assertIn("contents: write", workflow)
+        self.assertIn("if: startsWith(github.event.release.tag_name, 'v')", workflow)
+        self.assertIn("ref: ${{ github.event.release.tag_name }}", workflow)
+        self.assertIn('expected = f"v{version}"', workflow)
+        self.assertIn("python -m unittest discover", workflow)
+        self.assertIn("python -m build --sdist --wheel", workflow)
+        self.assertIn("SHA256SUMS", workflow)
+        self.assertIn('gh release upload "$RELEASE_TAG"', workflow)
+        self.assertNotIn("--clobber", workflow)
+        self.assertNotIn("pull_request_target", workflow)
+        self.assertNotIn("secrets.", workflow)
+        self.assertRegex(
+            workflow,
+            r"uses:\s+actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        )
+        self.assertRegex(
+            workflow,
+            r"uses:\s+actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+        )
+
 if __name__ == "__main__":
     unittest.main()

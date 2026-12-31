@@ -36,9 +36,10 @@ For each release:
 3. Run documentation, link, and metadata checks.
 4. Freeze the intended contents at a Git commit.
 5. Create the version tag and GitHub Release from that exact commit only after its CI run has succeeded.
-6. Ensure Zenodo GitHub integration archives that release.
-7. Verify the Zenodo record, metadata, archived files, version DOI, and concept DOI.
-8. Add the DOI links to README.md and PROJECT_PASSPORT.md in a subsequent commit.
+6. Confirm the release-assets workflow succeeds and attaches the source distribution, wheel, and `SHA256SUMS` to the published GitHub Release.
+7. Ensure Zenodo GitHub integration archives that release.
+8. Verify the Zenodo record, metadata, archived files, version DOI, and concept DOI.
+9. Add the DOI links to README.md and PROJECT_PASSPORT.md in a subsequent commit.
 
 ## Next archive: v0.2.0
 

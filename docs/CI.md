@@ -7,7 +7,8 @@ CI validates both the repository baseline and the experimental relay implementat
 ## GitHub Actions workflow
 
 Workflow: [Repository CI](../.github/workflows/ci.yml)  
-Security analysis: [CodeQL](../.github/workflows/codeql.yml)
+Security analysis: [CodeQL](../.github/workflows/codeql.yml)  
+Release distributions: [Release assets](../.github/workflows/release-assets.yml)
 
 Triggers:
 - pushes to main;
@@ -30,7 +31,11 @@ The repository validation workflow runs on Ubuntu with Python 3.11, 3.12, and 3.
 - builds source and wheel distributions, verifies the source archive contains release-critical files;
 - installs the built wheel into an isolated target directory and checks the CLI entry point.
 
-The repository tests also validate README badges and SVG files, local documentation links, CITATION and Zenodo metadata, BUSL-1.1 parameters, Dependabot, CI permissions, action pinning, and secret/local-data ignore rules.
+The repository tests also validate README badges and SVG files, local documentation links, CITATION and Zenodo metadata, BUSL-1.1 parameters, Dependabot, CI permissions, action pinning, release-asset automation, and secret/local-data ignore rules.
+
+## Release distribution workflow
+
+When a GitHub Release is published, the release-assets workflow checks out the exact release tag and verifies that the tag version matches `pyproject.toml`. It reruns the test suite, builds one source distribution and one wheel, verifies required source-archive contents, computes `SHA256SUMS`, and attaches the two distributions and checksum file to the GitHub Release. Its write permission is limited to the release job; the workflow does not overwrite existing assets.
 
 ## What CI does not prove
 

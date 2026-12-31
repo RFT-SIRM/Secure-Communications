@@ -11,9 +11,10 @@ All notable project changes are recorded here. Dates use ISO 8601.
 - Added strict HTTP request framing, origin-form request-target validation, bounded query strings and payload sizes, request-body idle and total receive deadlines, capability prevalidation, duplicate JSON field rejection, and bounded request concurrency.
 - Hardened SQLite storage with private POSIX parent-directory and database-file permissions, WAL/full-synchronous settings, secure deletion, and explicit schema versioning that rejects unknown future schemas.
 - Added the relay contract, operator guide, threat model updates, and protocol-selection record covering Signal PQXDH/Triple Ratchet and MLS/PQ MLS standards and implementation constraints.
-- Added 33 repository, storage, and HTTP regression tests, including queue limits, capabilities, TTL, revocation, idempotency, concurrent sequence allocation, slow-upload deadlines, database permissions, and schema version handling.
+- Added 34 repository, storage, and HTTP regression tests, including queue limits, capabilities, TTL, revocation, idempotency, concurrent sequence allocation, slow-upload deadlines, database permissions, schema version handling, and release-asset workflow policy.
 - Verified source and wheel distributions, archive contents, the installed console entry point, and the isolated wheel module entry point on Ubuntu/Python 3.11–3.13, macOS 26 Intel/Python 3.13, and Windows/Python 3.13.
 - Added a weekly and push/PR-triggered CodeQL analysis workflow; the release-candidate CodeQL run completed successfully.
+- Added a release-published workflow that verifies tag/package version alignment, rebuilds source and wheel distributions, generates SHA-256 checksums, and attaches release assets.
 - Retained BUSL-1.1 and the original author, email, affiliation, and ORCID attribution.
 
 ## [0.1.0] - 2026-12-31
