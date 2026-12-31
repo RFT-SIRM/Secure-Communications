@@ -20,6 +20,7 @@ credentials/
 *.db
 *.sqlite
 *.sqlite3
+mls-profile.lock
 *-wal
 *-shm
 *-journal

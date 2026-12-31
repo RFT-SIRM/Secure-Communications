@@ -36,7 +36,7 @@ The repository tests also validate README badges and SVG files, local documentat
 
 ## Rust MLS client validation
 
-The workflow at [mls-client.yml](../.github/workflows/mls-client.yml) uses the toolchain pinned in `rust-toolchain.toml` and runs formatting, Clippy, crate tests, and a runnable two-party example on Ubuntu, Windows, and macOS. Tests exercise two-member message exchange, KeyPackage signature validation, expected credential-label checks, Welcome sender validation, replay rejection, tampered-message handling, rejection of public control messages by the application-data API, and application/wire size limits. This is a prototype-level regression suite, not a protocol conformance suite or security audit.
+The workflow at [mls-client.yml](../.github/workflows/mls-client.yml) uses the toolchain pinned in `rust-toolchain.toml` and runs formatting, Clippy, crate tests, and runnable examples on Ubuntu, Windows, and macOS. The Windows job uses Strawberry Perl under PowerShell for the vendored OpenSSL build; Git Bash's preinstalled MSYS Perl lacks a required core module. It also runs a relay-backed two-member exchange on Ubuntu against a locally started instance of the Python relay. Persistent-profile tests cover SQLCipher whole-database page encryption, deterministic OpenMLS storage-key serialization, wrong-key rejection, profile identity binding and locking, POSIX permissions, and group/ratchet restoration across client shutdown and reopen. This is a prototype-level regression suite, not a protocol conformance suite or security audit.
 
 ## Release distribution workflow
 
@@ -57,7 +57,7 @@ A passing unit/build run or a clean CodeQL result does not establish:
 - an independent security audit or complete coverage of all vulnerability classes;
 - safe public deployment or production readiness.
 
-The relay is a single-node transport prototype. The MLS client now has an experimental HTTP adapter and a CI-verified two-way exchange through this repository's relay, but it still lacks a complete authenticated provisioning flow, durable client state, restart recovery, and a complete Delivery Service. Independent security review and external interoperability testing remain outstanding.
+The relay is a single-node transport prototype. The MLS client has an experimental HTTP adapter and a CI-verified two-way exchange through this repository's relay, plus an encrypted persistent SQLite profile with restart/replay regression coverage. Its profile key is environment-injected rather than OS-backed, its local database remains trusted, and it has no backup/recovery workflow. Authenticated device provisioning, complete membership control, independent interoperability, and security review remain outstanding.
 
 ## Release rule
 

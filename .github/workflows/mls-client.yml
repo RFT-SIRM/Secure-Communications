@@ -27,6 +27,52 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  windows:
+    name: MLS client tests (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Git Bash prepends its bundled MSYS Perl to PATH. Use Strawberry Perl
+      # and PowerShell so OpenSSL's vendored build uses the complete runtime.
+      - name: Set up Strawberry Perl for SQLCipher OpenSSL build
+        uses: shogo82148/actions-setup-perl@b61fd6db748050f91bedd4d72ad5e404b5177cc0 # v1.44.1
+        with:
+          perl-version: "5.40"
+          distribution: strawberry
+
+      - name: Verify Perl module required by OpenSSL
+        shell: pwsh
+        run: |
+          Get-Command perl | Format-List Source
+          perl -MLocale::Maketext::Simple -e "print qq(Locale::Maketext::Simple is available\n)"
+
+      - name: Verify Rust toolchain
+        shell: pwsh
+        run: |
+          rustc --version
+          cargo --version
+
+      - name: Check formatting
+        shell: pwsh
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        shell: pwsh
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run MLS client tests
+        shell: pwsh
+        run: cargo test --workspace --all-targets
+
+      - name: Run two-member MLS example
+        shell: pwsh
+        run: cargo run --package sirm-mls-client --example two_party
+
   test:
     name: MLS client tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -36,7 +82,6 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
-          - windows-latest
           - macos-26
     steps:
       - name: Check out source

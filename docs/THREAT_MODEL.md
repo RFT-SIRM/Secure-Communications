@@ -2,7 +2,7 @@
 
 ## Status
 
-This threat model covers the design, the experimental single-node relay, and the boundaries of the untagged two-member MLS client prototype on `main`. The relay implements only bounded opaque-envelope storage and transport controls. The MLS prototype demonstrates a limited client-side RFC 9420 flow with an explicit identity-label expectation and ephemeral in-memory storage. Neither is a deployed end-to-end messenger; threat-model statements and passing tests are not evidence of complete communications security.
+This threat model covers the design, the experimental single-node relay, and the boundaries of the untagged two-member MLS client prototype on `main`. The relay implements bounded opaque-envelope storage and transport controls. The Rust client demonstrates a limited classical RFC 9420 flow, an HTTP adapter to that relay, and an experimental persistent SQLite profile encrypted by SQLCipher at the database-page level. The API accepts an externally supplied key while a development wrapper reads an environment variable; an OS-backed key provider is not yet integrated; this is not a deployed end-to-end messenger or a completed client security boundary. Threat-model statements and passing tests are not evidence of complete communications security.
 
 ## 1. Assets
 
@@ -105,9 +105,13 @@ These controls are specific to the relay transport code. They do not authenticat
 The `sirm-mls-client` prototype:
 - validates incoming KeyPackages through OpenMLS and checks the credential label against an expected identity value;
 - validates the Welcome and compares its verified sender credential label to an expected inviter label;
-- uses a classical MLS ciphersuite, not a post-quantum profile;
-- stores private MLS state only in an in-memory provider;
-- has no trusted Authentication Service, contact-verification ceremony, persistent storage, recovery, Delivery Service, or independent interoperability test.
+- uses the classical RFC 9420 MTI ciphersuite, not a post-quantum profile;
+- retains an in-memory provider for isolated tests and adds a persistent profile based on the upstream OpenMLS SQLite provider;
+- uses SQLCipher to encrypt and authenticate SQLite database pages, performs MLS state changes and metadata updates in one SQLite transaction, and locks each profile against concurrent opens;
+- offers `open_with_key` for an application-supplied 256-bit key; the environment-variable wrapper is development-only, and no OS keychain, hardware-backed key provider, rotation, backup, or recovery workflow is integrated;
+- uses SQLCipher page encryption and page authentication. This protects SQLite schema, row keys, indexes, and values within the encrypted database, but does not conceal external file metadata or detect rollback to an older valid database snapshot. WAL and backups may retain older encrypted pages; secure-delete is not a physical-erasure guarantee;
+- has a bounded relay HTTP adapter and a CI example for a relay-backed two-member exchange, but administrator-based mailbox provisioning is only a test harness, not authenticated device enrollment;
+- still lacks a trusted Authentication Service/contact-verification ceremony, complete membership/commit policy, offline KeyPackage discovery, full Delivery Service operation, and independent interoperability/security review.
 
 The expected credential-label value must come from an independently trusted source. Label equality itself is not a proof of civil identity or device ownership. Rejected Welcome staging consumes the one-time KeyPackage private material; the client must generate a new KeyPackage rather than reuse it.
 

@@ -4,7 +4,7 @@
 
 This post-v0.2.0 development increment introduces an isolated, standards-based client-side MLS prototype. It is a standalone Rust crate at `crates/sirm-mls-client`, built on OpenMLS 0.10.0 and the MLS protocol specified by RFC 9420. It demonstrates end-to-end protected application messages inside a two-member MLS group, but it does not yet constitute the approved one-to-one Signal/PQXDH session profile or a complete messaging client.
 
-The prototype creates a two-member MLS group, validates the incoming KeyPackage signature and protocol profile, checks the peer's credential label against an independently supplied expected identity, stages and checks the Welcome sender credential, and encrypts/authenticates application messages in both directions. A separate bounded Rust HTTP adapter now submits and polls opaque envelopes through the existing relay. The CI integration example sends the KeyPackage, Welcome, and both encrypted application messages through a locally started instance of the actual Python relay. It does not yet provide trusted mailbox provisioning, offline KeyPackage discovery, durable client state, or a full client application. This is an implementation increment, not a change to the final one-to-one protocol decision recorded in [Protocol Selection](PROTOCOL_SELECTION.md).
+The prototype creates a two-member MLS group, validates the incoming KeyPackage signature and protocol profile, checks the peer's credential label against an independently supplied expected identity, stages and checks the Welcome sender credential, and encrypts/authenticates application messages in both directions. A separate bounded Rust HTTP adapter submits and polls opaque envelopes through the existing relay; the CI integration example sends the KeyPackage, Welcome, and encrypted application messages through a locally started instance of the actual Python relay. A persistent-profile variant now stores OpenMLS state in SQLite, encrypts serialized values, and commits MLS state transitions transactionally. This remains an implementation increment, not a change to the final one-to-one protocol decision recorded in [Protocol Selection](PROTOCOL_SELECTION.md).
 
 This is experimental code. It is not a functional messenger, a production-ready E2EE client, or an independently audited integration.
 
@@ -44,11 +44,21 @@ The Rust CI workflow runs format checks, Clippy, the tests, and the runnable two
 
 A BasicCredential carries an identity byte string and a signature key. A valid MLS signature proves possession of the corresponding signing key; it does not prove that the key belongs to a particular person or device. This prototype compares validated KeyPackage and Welcome credential labels against expected bytes supplied by its caller. That check only has meaning when the expected bytes came from an independently authenticated directory or a user-verified contact ceremony. The prototype does not implement an Authentication Service, enrollment, key transparency, or the contact-verification ceremony and must not silently trust a display name, account handle, or relay mailbox token as identity proof.
 
-### State is ephemeral
+### Persistent profile storage
 
-`OpenMlsRustCrypto` currently supplies in-memory storage. Session state and private key material disappear when the process exits. No persistent database, encrypted key store, backup, recovery, migration, or secure deletion implementation is included.
+`PersistentMlsClient` uses OpenMLS's upstream `openmls_sqlite_storage` provider, pinned at 0.4.0 to match OpenMLS 0.10.0, over a rusqlite build linked to SQLCipher. The profile key is applied before the first database read; SQLCipher encrypts database pages and authenticates them with a per-page MAC. The OpenMLS codec is deterministic JSON for both lookup keys and stored values. This is important: the upstream provider serializes indexed keys through the same codec, so randomized per-record encryption would change key bytes on each lookup and make valid stored records unfindable. A missing SQLCipher build, incorrect key, malformed database, or authenticated page failure causes profile opening to fail closed.
 
-OpenMLS treats its `StorageProvider` as trusted. Its forward-secrecy model depends on storage providers correctly deleting obsolete key material without retaining copies. A future persistent backend must protect integrity and confidentiality at rest, implement the required deletion operations, and undergo separate review. Welcome staging consumes the one-time KeyPackage private material; if the application rejects the staged inviter identity, that KeyPackage must be discarded and replenished.
+`PersistentMlsClient::open_with_key` accepts a 256-bit key from the calling application and is the intended integration point for an OS-backed keychain or hardware-protected secret provider. `PersistentMlsClient::open` remains a development convenience that reads `SIRM_MLS_STORAGE_KEY_HEX`; this environment-variable path is not a protected key store. CI uses an in-process test fixture and does not inject a shared profile key through workflow environment variables. Key provisioning, access control, rotation, recovery, and device-loss procedures still require an application-level design.
+
+On POSIX systems the profile directory must be mode `0700`, and the database and profile lock files must be mode `0600`. The final profile-directory, database-file, and lock-file path components are checked to be non-symlinks; existing files with broader permissions are rejected. Parent path components and filesystem race attacks are outside this prototype's guarantees. The profile lock prevents concurrent client instances from opening the same profile. On Windows, the application must use a per-user directory protected by a restrictive ACL; this prototype does not provision or verify Windows ACLs.
+
+SQLCipher provides whole-database page encryption and page authentication rather than application-level per-record encryption. SQLite schema, indexes, row keys, and stored values are encrypted within database pages; external file names, file sizes, operating-system metadata, and general access/timing patterns are not concealed. Page authentication detects modification or corruption, but restoring an older, internally valid database snapshot is not detected. The local filesystem and snapshot/backup lifecycle remain trusted components until a separate authenticated monotonic-state or anti-rollback mechanism is designed.
+
+SQLCipher also encrypts database pages written to WAL/journal files, but WAL files, filesystem snapshots, and backups can retain older encrypted states. SQLite secure-delete settings are enabled, but they are not a guarantee of physical erasure on SSDs, snapshots, backups, or copied database files. No backup, restore, rollback-detection, or key-recovery workflow is provided.
+
+Each persistent MLS operation and the corresponding profile metadata update use the same SQLite connection and transaction. If an operation fails after mutating an in-memory group, the transaction is rolled back and the group is reloaded from persisted state before the client can continue. Tests cover two-party state restoration after client shutdown/reopen, retained replay protection, post-restart message exchange, identity binding, database-wide page encryption/authentication, and profile locking.
+
+The default `MlsClient::new` remains an in-memory test provider; it does not persist state. OpenMLS treats its `StorageProvider` as trusted. Its forward-secrecy model depends on storage providers correctly deleting obsolete key material without retaining copies. The SQLite backend still requires independent review of deletion semantics and interactions with WAL, backups, filesystem snapshots, and recovery. Welcome staging consumes the one-time KeyPackage private material; if the application rejects the staged inviter identity, that KeyPackage must be discarded and replenished.
 
 ### Control messages are not a complete membership service
 
@@ -58,7 +68,7 @@ This increment accepts application messages and handles the initial Welcome flow
 
 The Rust adapter now implements the relay's existing HTTP contract for opaque submission, polling, acknowledgement, and administrator mailbox revocation. It uses HTTPS for non-loopback endpoints, accepts plaintext HTTP only on loopback, disables redirects, bounds time and response size, and redacts/zeroizes its in-memory mailbox bearer capabilities. Writer and reader permissions are separate non-Clone types. The CI example provisions two mailboxes with the relay administrator token as a test harness and demonstrates an end-to-end MLS exchange through those mailboxes.
 
-This is not a production enrolment flow. In a real deployment, mailbox capabilities must be delivered to each device through a separate authenticated setup; the relay's writer/reader capabilities are transport access controls, not MLS credentials or proof of identity. Offline KeyPackage discovery, durable credential storage, retry scheduling, mailbox rotation/revocation policy, and restart-safe protocol state remain open implementation gates.
+This is not a production enrolment flow or a complete Delivery Service implementation. The adapter transports already-addressed opaque envelopes; it does not provide offline KeyPackage publication/discovery, authenticated device enrollment, durable delivery scheduling, or synchronization. In a real deployment, mailbox capabilities must be delivered to each device through a separate authenticated setup; the relay's writer/reader capabilities are transport access controls, not MLS credentials or proof of identity. Durable credential storage, retry scheduling, mailbox rotation/revocation policy, and restart-safe protocol state remain open implementation gates.
 
 ## Reproduction
 
@@ -69,7 +79,7 @@ With Rust 1.94.0 installed:
     cargo test --workspace --all-targets
     cargo run --package sirm-mls-client --example two_party
 
-The in-process example creates two independent in-memory clients and checks private application messages in both directions. To run the relay-backed integration example, start the local relay and provide SIRM_RELAY_URL and SIRM_RELAY_ADMIN_TOKEN to cargo run --package sirm-mls-client --example relay_two_party. That example provisions two test mailboxes and verifies a full two-way MLS exchange through HTTP. Its mailbox setup is a test harness, not a secure device-enrolment ceremony.
+The in-process example creates two independent in-memory clients and checks private application messages in both directions. The relay-backed example provisions two test mailboxes and verifies a full two-way MLS exchange through HTTP; its mailbox setup is a test harness, not a secure device-enrolment ceremony. Persistent-profile integration tests open separate SQLite profiles, close both clients, reopen them, and verify restored group state, replay protection, and bidirectional message exchange.
 
 The root `rust-toolchain.toml` pins the documented minimum toolchain. The workflow at `../.github/workflows/mls-client.yml` runs the same checks on the supported CI operating systems.
 
@@ -78,9 +88,9 @@ The root `rust-toolchain.toml` pins the documented minimum toolchain. The workfl
 Before this code can become an application feature, the project needs:
 
 1. An authenticated identity and device-enrollment design, including out-of-band contact verification.
-2. A persistent, integrity-protected OpenMLS storage provider with correct key-deletion semantics and encrypted backup/recovery.
-3. A client-side authenticated Delivery Service adapter for KeyPackages, Welcome messages, Commits, and application envelopes.
-4. A reviewed policy for proposal/commit handling, membership changes, multi-device use, replay, expiry, and offline synchronization.
-5. Interoperability tests with an independent RFC 9420 implementation.
-6. A separate decision on a PQ MLS profile only after the IETF draft reaches a stable standard and the selected implementation supports the same version.
-7. Independent review of the integrated client, storage, relay, and operational deployment.
+2. Complete OS-backed profile-key provisioning, key rotation/recovery, consistent backup/restore, rollback detection, and independently reviewed key-deletion semantics.
+3. Replace test-harness mailbox setup with authenticated device enrollment and controlled capability distribution; add offline KeyPackage discovery and restart-safe delivery scheduling.
+4. Add a reviewed authorization policy for proposal/commit handling, membership changes, multi-device use, replay, expiry, and offline synchronization.
+5. Interoperate with an independent RFC 9420 implementation and test the integrated relay path across failure/retry boundaries.
+6. Make a separate decision on a PQ MLS profile only after the IETF draft reaches a stable standard and the selected implementation supports the same version.
+7. Independently review the integrated client, storage, relay, and operational deployment.
