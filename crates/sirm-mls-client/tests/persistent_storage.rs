@@ -136,11 +136,13 @@ fn rejected_welcome_consumes_one_time_key_package() {
         .expect("create group and invite Bob");
 
     assert!(
-        bob.join_group(&invitation.welcome, b"unexpected-inviter").is_err(),
+        bob.join_group(&invitation.welcome, b"unexpected-inviter")
+            .is_err(),
         "the wrong expected inviter must be rejected"
     );
     assert!(
-        bob.join_group(&invitation.welcome, b"alice-device-1").is_err(),
+        bob.join_group(&invitation.welcome, b"alice-device-1")
+            .is_err(),
         "the KeyPackage consumed while staging a rejected Welcome must not be reusable"
     );
 }
