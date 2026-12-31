@@ -80,6 +80,21 @@ fn replayed_application_message_is_rejected() {
 }
 
 #[test]
+fn public_control_messages_are_not_accepted_as_application_payloads() {
+    let mut alice = MlsClient::new(b"alice-device-1").unwrap();
+    let mut bob = MlsClient::new(b"bob-device-1").unwrap();
+    let key_package = bob.create_key_package().unwrap();
+    let invitation = alice
+        .create_group_and_invite(&key_package, b"bob-device-1")
+        .unwrap();
+    bob.join_group(&invitation.welcome, b"alice-device-1")
+        .unwrap();
+
+    // The Add commit is a public MLS control message, not an application payload.
+    assert!(bob.process_application_message(&invitation.commit).is_err());
+}
+
+#[test]
 fn message_and_identity_bounds_are_enforced_before_protocol_processing() {
     assert!(MlsClient::new(b"").is_err());
     assert!(MlsClient::new(&[b'a'; 129]).is_err());

@@ -278,6 +278,7 @@ class RepositoryStructureTests(unittest.TestCase):
             "welcome.ciphersuite()",
             "welcome_sender()",
             "ProtocolMessage::PrivateMessage",
+            "ContentType::Application",
             "MAX_MLS_MESSAGE_BYTES",
             "MAX_APPLICATION_MESSAGE_BYTES",
         ):
@@ -286,6 +287,7 @@ class RepositoryStructureTests(unittest.TestCase):
         for marker in (
             "two_members_exchange_authenticated_application_messages",
             "replayed_application_message_is_rejected",
+            "public_control_messages_are_not_accepted_as_application_payloads",
             "tampered_key_package",
             "message_and_identity_bounds_are_enforced",
         ):
@@ -314,6 +316,9 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("Hello from Bob", example)
         self.assertIn("cargo run --package sirm-mls-client --example two_party", docs)
         self.assertIn("MLS Client Prototype", readme)
+        passport = (ROOT / "docs" / "PROJECT_PASSPORT.md").read_text(encoding="utf-8").lower()
+        self.assertIn("two-member mls client prototype", passport)
+        self.assertIn("not part of the v0.2.0 archive", passport)
 
     def test_protocol_selection_record_does_not_claim_an_implemented_session(self) -> None:
         decision = (ROOT / "docs" / "PROTOCOL_SELECTION.md").read_text(encoding="utf-8").lower()

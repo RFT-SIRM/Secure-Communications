@@ -282,9 +282,11 @@ impl MlsClient {
         let protocol_message = message
             .try_into_protocol_message()
             .map_err(MlsClientError::new)?;
-        if !matches!(&protocol_message, ProtocolMessage::PrivateMessage(_)) {
+        if !matches!(&protocol_message, ProtocolMessage::PrivateMessage(_))
+            || protocol_message.content_type() != ContentType::Application
+        {
             return Err(MlsClientError::new(
-                "public MLS messages are not accepted by this encrypted application channel",
+                "only private MLS application messages are accepted",
             ));
         }
         let processed = group

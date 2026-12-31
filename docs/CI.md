@@ -36,7 +36,7 @@ The repository tests also validate README badges and SVG files, local documentat
 
 ## Rust MLS client validation
 
-The workflow at [mls-client.yml](../.github/workflows/mls-client.yml) uses the toolchain pinned in `rust-toolchain.toml` and runs formatting, Clippy, and crate tests on Ubuntu, Windows, and macOS. Tests exercise two-member message exchange, KeyPackage signature validation, expected credential-label checks, Welcome sender validation, replay rejection, tampered-message handling, and application/wire size limits. This is a prototype-level regression suite, not a protocol conformance suite or security audit.
+The workflow at [mls-client.yml](../.github/workflows/mls-client.yml) uses the toolchain pinned in `rust-toolchain.toml` and runs formatting, Clippy, crate tests, and a runnable two-party example on Ubuntu, Windows, and macOS. Tests exercise two-member message exchange, KeyPackage signature validation, expected credential-label checks, Welcome sender validation, replay rejection, tampered-message handling, rejection of public control messages by the application-data API, and application/wire size limits. This is a prototype-level regression suite, not a protocol conformance suite or security audit.
 
 ## Release distribution workflow
 

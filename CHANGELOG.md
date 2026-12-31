@@ -5,7 +5,7 @@ All notable project changes are recorded here. Dates use ISO 8601.
 ## [Unreleased]
 
 - Added an isolated two-member MLS client prototype using OpenMLS 0.10.0 and the classical RFC 9420 MTI ciphersuite, with a runnable two-party example.
-- Added strict KeyPackage parsing and cryptographic validation, expected peer/inviter credential-label checks, bounded MLS/application message sizes, and tests for tampering, replay, identity mismatch, and two-way application-message exchange.
+- Added strict KeyPackage parsing and cryptographic validation, expected peer/inviter credential-label checks, bounded MLS/application message sizes, and tests for tampering, replay, identity mismatch, public control-message rejection, and two-way application-message exchange.
 - Added Rust formatting, Clippy, and test workflows for Ubuntu, Windows, and macOS; documented the prototype's non-PQ profile and its identity, persistence, and Delivery Service boundaries.
 - Tightened POSIX SQLite database-file validation to require exactly mode `0600`; added a regression test for owner-execute permissions.
 - Synchronized the published v0.2.0 status and Zenodo DOI across the README, project passport, and release documentation.
