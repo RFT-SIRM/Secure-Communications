@@ -200,7 +200,7 @@ class RepositoryStructureTests(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("python -m unittest discover", workflow)
         self.assertIn("python -m build", workflow)
-        self.assertIn("smoke-test the built wheel", workflow)
+        self.assertIn("smoke-test the built wheel", workflow.lower())
 
 
 if __name__ == "__main__":

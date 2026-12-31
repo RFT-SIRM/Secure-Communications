@@ -335,12 +335,14 @@ class RelayStore:
         reader_token: str,
         *,
         after: int = 0,
-        limit: int = 50,
+        limit: int | None = None,
     ) -> list[Message]:
         self._check_mailbox(mailbox_id)
         self._digest(reader_token)
         if type(after) is not int or not 0 <= after <= _SQLITE_MAX:
             raise InvalidRequest("after must be a bounded non-negative integer")
+        if limit is None:
+            limit = min(50, self.limits.max_page_size)
         if type(limit) is not int or not 1 <= limit <= self.limits.max_page_size:
             raise InvalidRequest("limit is outside the configured page-size bound")
         now = self._now()
