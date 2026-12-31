@@ -348,8 +348,8 @@ class RepositoryStructureTests(unittest.TestCase):
         for operating_system in ("ubuntu-latest", "windows-latest", "macos-26"):
             with self.subTest(operating_system=operating_system):
                 self.assertIn(operating_system, workflow)
-        self.assertIn("- os: ubuntu-latest", workflow)
-        self.assertIn("- os: macos-26", workflow)
+        self.assertIn("        os:\n          - ubuntu-latest", workflow)
+        self.assertIn("          - macos-26", workflow)
         self.assertIn("name: MLS client tests (windows-latest)", workflow)
         self.assertIn("runs-on: windows-latest", workflow)
         self.assertIn("shell: pwsh", workflow)
