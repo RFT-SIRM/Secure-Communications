@@ -90,6 +90,7 @@ jobs:
               "crates/sirm-mls-client/Cargo.toml",
               "crates/sirm-mls-client/src/lib.rs",
               "crates/sirm-mls-client/tests/two_party.rs",
+              "crates/sirm-mls-client/examples/two_party.rs",
               "docs/MLS_CLIENT_PROTOTYPE.md",
               "tests/test_relay.py",
               "tests/test_repository.py",

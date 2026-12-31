@@ -36,7 +36,7 @@ The upstream security review status and vulnerability remediation must be evalua
 - Rejects malformed, oversized, tampered, and replayed application messages.
 - Bounds MLS wire messages to 256 KiB and application payloads to 128 KiB, leaving room below the relay's 256 KiB envelope limit.
 
-The Rust CI workflow runs format checks, Clippy, and the tests on Ubuntu, Windows, and macOS.
+The Rust CI workflow runs format checks, Clippy, the tests, and the runnable two-member example on Ubuntu, Windows, and macOS.
 
 ## Important gaps and security boundaries
 
