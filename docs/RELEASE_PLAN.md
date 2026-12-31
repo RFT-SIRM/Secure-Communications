@@ -10,7 +10,7 @@ The published v0.1.0 Git tag and Zenodo archive remain unchanged. The current ma
 
 ## Continuous integration
 
-The GitHub Actions workflow at .github/workflows/ci.yml runs on pushes to main, pull requests targeting main, version tags matching v*, and manual dispatch. It validates repository metadata and documentation, runs source/storage/HTTP regression tests, builds the source and wheel distributions, and smoke-tests the wheel on Python 3.11, 3.12, and 3.13. A release candidate must have a successful run for the exact commit being tagged.
+The repository workflows run a five-configuration matrix (Ubuntu with Python 3.11, 3.12, and 3.13; macOS and Windows with Python 3.13), alongside a separate CodeQL Python analysis. CI validates metadata and documentation, runs storage and HTTP regression tests, builds source and wheel distributions, verifies source archive contents, checks the installed console entry point and dependency consistency, and smoke-tests the wheel. Both required workflows must complete successfully for the exact commit being tagged.
 
 ## Release scope: 0.2.0 transport prototype
 
@@ -20,9 +20,9 @@ The transport-only release gate is:
 - exact release commit has a successful full CI matrix on the supported Python versions and operating systems;
 - source and wheel distributions build; the installed console command and isolated wheel module entry point both run; the source archive contains the license, citation/Zenodo metadata, protocol/operations documentation, and test suite;
 - relay contract, operations guide, threat model, README, changelog, and passport match the implemented code;
-- package contains the license, citation, archival metadata, documentation, and test suite;
+- request-body reads enforce both an idle timeout and a total receive deadline;
 - no unreviewed runtime cryptographic dependency is introduced;
-- no known critical/high finding remains in the relay release scope, including the latest CodeQL result;
+- the latest CodeQL result for the release commit has been reviewed and no unresolved critical/high finding remains in the relay release scope;
 - release version, CFF, Zenodo metadata, and changelog are aligned in the release commit.
 
 The functional messaging alpha gate below remains separate and is not satisfied by the 0.2.0 transport artifact. It requires a reviewed protocol implementation, client identity/device lifecycle, session state, and interoperability evidence.
@@ -40,9 +40,9 @@ For each release:
 7. Verify the Zenodo record, metadata, archived files, version DOI, and concept DOI.
 8. Add the DOI links to README.md and PROJECT_PASSPORT.md in a subsequent commit.
 
-## First archive
+## Next archive: v0.2.0
 
-The first Zenodo record should describe the versioned project architecture and protocol baseline and include:
+The next Zenodo record should describe the experimental relay transport release, not the earlier architecture-only baseline. Its description and files must match the exact v0.2.0 tag commit and include:
 - exact GitHub repository and release tag;
 - release date and version;
 - author name, ORCID, and RFT-SIRM affiliation;

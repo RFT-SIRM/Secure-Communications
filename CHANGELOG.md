@@ -16,6 +16,8 @@ All notable project changes are recorded here. Dates use ISO 8601.
 - Added strict HTTP request framing, bounded request concurrency, capability prevalidation, and private local database creation.
 - Added storage and HTTP regression tests, package metadata, and a Python 3.11–3.13 CI build/test matrix.
 - Kept the relay separate from session cryptography and documented its transport-only security boundary.
+- Fixed Windows portability in SQLite test connection cleanup and repository path assertions.
+- Added a fixed total deadline for request-body reads to bound slow uploads and prevent a single connection from holding a relay worker indefinitely.
 
 ## [0.1.0] - 2026-12-31
 

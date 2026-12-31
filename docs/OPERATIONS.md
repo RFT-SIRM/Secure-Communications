@@ -127,7 +127,7 @@ The built-in HTTP server is intended for loopback development and testing. It do
 
 Do not expose the built-in server directly to the public Internet. A non-loopback deployment requires an independently maintained TLS-terminating reverse proxy, firewall and network restrictions, request-rate limits, secure secret injection, protected logs, monitoring, and protected backups. The reverse proxy and its configuration are outside this repository's current implementation and require their own review.
 
-The operator can observe network addresses, mailbox identifiers, envelope sizes, request timing, relay sequences, and delivery activity. The operator can delay, reorder, reject, or delete traffic.
+The operator can observe network addresses, mailbox identifiers, envelope sizes, request timing, relay sequences, and delivery activity. The operator can delay, reorder, reject, or delete traffic. Request bodies have a 10-second maximum idle wait and a 30-second absolute receive deadline, in addition to the 256 KiB envelope limit.
 
 ## Database, backup, and retention
 

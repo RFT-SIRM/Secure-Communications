@@ -9,11 +9,13 @@ from pathlib import Path
 import socket
 import sqlite3
 import tempfile
+import time
 import threading
 import unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+import sirm_relay.server as relay_server
 from sirm_relay.server import create_server
 from sirm_relay.store import (
     IdempotencyConflict,
@@ -271,6 +273,45 @@ class RelayHTTPTests(unittest.TestCase):
         )
         self.assertEqual(status, 204)
         self.assertNotIn("Content-Length", headers)
+
+    def test_slow_request_body_has_an_absolute_deadline(self):
+        box = self.create_mailbox()
+        old_idle = relay_server.MAX_BODY_IDLE_SECONDS
+        old_duration = relay_server.MAX_BODY_DURATION_SECONDS
+        relay_server.MAX_BODY_IDLE_SECONDS = 0.2
+        relay_server.MAX_BODY_DURATION_SECONDS = 0.45
+        try:
+            path = f"/v1/mailboxes/{box['mailbox_id']}/messages"
+            with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=3) as sock:
+                sock.settimeout(2)
+                request = (
+                    f"POST {path} HTTP/1.1\r\n"
+                    "Host: localhost\r\n"
+                    f"Authorization: Bearer {box['writer_token']}\r\n"
+                    "Content-Type: application/octet-stream\r\n"
+                    f"Idempotency-Key: {'ab' * 16}\r\n"
+                    "Content-Length: 100\r\n"
+                    "Connection: close\r\n\r\n"
+                ).encode("ascii")
+                sock.sendall(request + b"a")
+                time.sleep(0.15)
+                sock.sendall(b"b")
+                time.sleep(0.15)
+                sock.sendall(b"c")
+                response = bytearray()
+                while True:
+                    try:
+                        chunk = sock.recv(4096)
+                    except OSError:
+                        break
+                    if not chunk:
+                        break
+                    response.extend(chunk)
+            self.assertIn(b"408 Request Timeout", bytes(response))
+            self.assertIn(b"request_body_timeout", bytes(response))
+        finally:
+            relay_server.MAX_BODY_IDLE_SECONDS = old_idle
+            relay_server.MAX_BODY_DURATION_SECONDS = old_duration
 
     def test_authentication_precedes_body_read_and_body_is_bounded(self):
         box = self.create_mailbox()

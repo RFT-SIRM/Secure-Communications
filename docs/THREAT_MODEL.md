@@ -92,7 +92,7 @@ Before any release is described as suitable for sensitive communications:
 The current relay source implements:
 - distinct administrator, writer, and reader bearer capabilities, with only capability digests persisted;
 - capability validation before accepting a message request body and constant-time digest comparison;
-- bounded envelope sizes, bounded concurrent request handlers, per-mailbox/global queue and record quotas, and message/mailbox TTL;
+- bounded envelope sizes, bounded concurrent request handlers, a maximum request-body idle wait and absolute receive deadline, per-mailbox/global queue and record quotas, and message/mailbox TTL;
 - transactional sequence allocation, idempotency-key conflict detection, and administrative mailbox revocation;
 - a private SQLite database file and private parent directory on POSIX systems;
 - strict origin-form HTTP request targets, bounded query strings, and strict binary request framing;

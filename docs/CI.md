@@ -23,6 +23,7 @@ The repository also runs a separate CodeQL Python analysis on pushes and pull re
 
 The repository validation workflow runs on Ubuntu with Python 3.11, 3.12, and 3.13, plus macOS and Windows with Python 3.13. This covers the full Python-version matrix on Linux and a supported interpreter on the two other claimed desktop operating systems. For every matrix entry it:
 - installs the package from the checked-out source;
+- enforces a 10-second maximum idle wait and a 30-second total receive deadline for HTTP request bodies;
 - checks the installed sirm-relay console entry point and dependency consistency;
 - compiles the source and tests;
 - runs the repository, storage, and HTTP unit tests;

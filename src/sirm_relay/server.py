@@ -8,6 +8,7 @@ import json
 import logging
 import re
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -27,6 +28,9 @@ ACK_PATH = re.compile(r"/v1/mailboxes/([0-9a-f]{32})/messages/([1-9][0-9]{0,18})
 MAX_AUTH_HEADER = 128
 MAX_ADMIN_BODY = 1024
 MAX_QUERY_LENGTH = 2048
+MAX_BODY_IDLE_SECONDS = 10
+MAX_BODY_DURATION_SECONDS = 30
+MAX_BODY_READ_CHUNK = 64 * 1024
 
 
 def _unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -179,6 +183,28 @@ class RelayHandler(BaseHTTPRequestHandler):
             return None
         return length
 
+    def _read_body(self, length: int) -> bytes | None:
+        if length == 0:
+            return b""
+        deadline = time.monotonic() + MAX_BODY_DURATION_SECONDS
+        body = bytearray()
+        while len(body) < length:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                self._json(408, {"error": "request_body_timeout"})
+                return None
+            self.connection.settimeout(min(MAX_BODY_IDLE_SECONDS, remaining))
+            try:
+                chunk = self.rfile.read1(min(MAX_BODY_READ_CHUNK, length - len(body)))
+            except TimeoutError:
+                self._json(408, {"error": "request_body_timeout"})
+                return None
+            if not chunk:
+                self._json(400, {"error": "incomplete_request_body"})
+                return None
+            body.extend(chunk)
+        return bytes(body)
+
     def _read_binary(self) -> bytes | None:
         types = self.headers.get_all("Content-Type", [])
         if len(types) != 1 or self.headers.get_content_type() != "application/octet-stream":
@@ -190,11 +216,7 @@ class RelayHandler(BaseHTTPRequestHandler):
         if length == 0:
             self._json(400, {"error": "empty_envelope"})
             return None
-        body = self.rfile.read(length)
-        if len(body) != length:
-            self._json(400, {"error": "incomplete_request_body"})
-            return None
-        return body
+        return self._read_body(length)
 
     def _read_admin_json(self) -> dict[str, object] | None:
         types = self.headers.get_all("Content-Type", [])
@@ -204,9 +226,8 @@ class RelayHandler(BaseHTTPRequestHandler):
         length = self._length(MAX_ADMIN_BODY)
         if length is None:
             return None
-        raw = self.rfile.read(length)
-        if len(raw) != length:
-            self._json(400, {"error": "incomplete_request_body"})
+        raw = self._read_body(length)
+        if raw is None:
             return None
         try:
             obj = json.loads(

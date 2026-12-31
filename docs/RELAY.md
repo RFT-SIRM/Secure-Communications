@@ -80,7 +80,8 @@ A command-line and HTTP operating guide, including mailbox creation, submission,
 | Maximum poll page | 100 records |
 | Maximum query string | 2,048 characters |
 | Concurrent HTTP request handlers | 32 |
-| HTTP request read timeout | 10 seconds |
+| Maximum idle wait while reading a request body | 10 seconds |
+| Maximum total request-body receive duration | 30 seconds |
 
 Acknowledged idempotency records count toward record quotas until expiry, preventing unlimited tombstone growth. They no longer count toward pending envelope-byte quotas. Limits are code defaults in this experimental increment; there is no remote public configuration API.
 

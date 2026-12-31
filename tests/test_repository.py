@@ -198,6 +198,7 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("sirm-relay serve", operations)
         self.assertIn("sirm_relay_admin_token", operations)
         self.assertIn("sqlite-consistent backup", operations)
+        self.assertIn("30 seconds", operations)
         self.assertIn("bearer secret", relay_doc)
         readme = README.read_text(encoding="utf-8").lower()
         self.assertIn("not included in the v0.1.0 zenodo record", readme)
