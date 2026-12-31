@@ -191,18 +191,26 @@ class RelayHandler(BaseHTTPRequestHandler):
         while len(body) < length:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
+                # The last socket timeout may be a tiny fraction of a second.
+                # Restore the normal response timeout before writing the 408.
+                self.connection.settimeout(MAX_BODY_IDLE_SECONDS)
                 self._json(408, {"error": "request_body_timeout"})
                 return None
             self.connection.settimeout(min(MAX_BODY_IDLE_SECONDS, remaining))
             try:
                 chunk = self.rfile.read1(min(MAX_BODY_READ_CHUNK, length - len(body)))
             except TimeoutError:
+                # Avoid attempting to write the error response with the
+                # already-expired read timeout still configured on the socket.
+                self.connection.settimeout(MAX_BODY_IDLE_SECONDS)
                 self._json(408, {"error": "request_body_timeout"})
                 return None
             if not chunk:
+                self.connection.settimeout(MAX_BODY_IDLE_SECONDS)
                 self._json(400, {"error": "incomplete_request_body"})
                 return None
             body.extend(chunk)
+        self.connection.settimeout(MAX_BODY_IDLE_SECONDS)
         return bytes(body)
 
     def _read_binary(self) -> bytes | None:
