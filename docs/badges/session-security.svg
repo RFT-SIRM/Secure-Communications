@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="168" height="34" viewBox="0 0 168 34" role="img" aria-label="SESSION SECURITY: FS + PCS REQUIRED">
+<defs>
+  <linearGradient id="badge-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#D0F1F4"/><stop offset="1" stop-color="#A1E0E7"/></linearGradient>
+  <linearGradient id="badge-rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#267D91"/><stop offset=".5" stop-color="#FFFFFF"/><stop offset="1" stop-color="#267D91"/></linearGradient>
+</defs>
+<rect x="1.2" y="1.2" width="165.6" height="31.6" rx="8" fill="none" stroke="#267D91" stroke-opacity=".18" stroke-width="3"/>
+<rect x="1.2" y="1.2" width="165.6" height="31.6" rx="8" fill="url(#badge-bg)" stroke="url(#badge-rim)" stroke-width="1.35"/>
+<path d="M9 3.1H159" stroke="#FFFFFF" stroke-opacity=".88" stroke-width=".9" stroke-linecap="round"/>
+<circle cx="17" cy="17" r="10.1" fill="#FFFFFF" fill-opacity=".78" stroke="#267D91" stroke-width="1"/>
+<circle cx="17" cy="17" r="7.6" fill="none" stroke="#267D91" stroke-opacity=".32" stroke-width=".75"/>
+<g fill='none' stroke='#267D91' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'><path d='M22.5 14a5.8 5.8 0 0 0-10-2.9L11 12.5M11 12.5v-3M11 12.5h3M11.5 20a5.8 5.8 0 0 0 10 2.9l1.5-1.4M23 21.5v-3M23 21.5h-3'/></g>
+<text x="31" y="13" font-family="Arial,Helvetica,sans-serif" font-size="6.0" font-weight="700" letter-spacing=".48" fill="#267D91">SESSION SECURITY</text>
+<text x="31" y="25.8" font-family="Arial,Helvetica,sans-serif" font-size="7.05" font-weight="700" letter-spacing=".02" fill="#263442">FS + PCS REQUIRED</text>
+<circle cx="155.5" cy="17" r="4.5" fill="#A1E0E7" stroke="#267D91" stroke-width=".9"/><circle cx="155.5" cy="17" r="1.35" fill="#267D91"/>
+</svg>

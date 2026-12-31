@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use Secure Communications in research or technical evaluation, cite the exact release or commit used."
+title: "RFT-SIRM Secure Communications"
+type: software
+authors:
+  - family-names: Zaprudnov
+    given-names: Evgeny
+    affiliation: RFT-SIRM
+    orcid: "https://orcid.org/0009-0007-8052-390X"
+license: BUSL-1.1
+repository-code: "https://github.com/RFT-SIRM/Secure-Communications"

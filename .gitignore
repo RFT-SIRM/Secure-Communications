@@ -1,0 +1,37 @@
+# Secrets and local credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+secrets/
+private-keys/
+credentials/
+
+# Local message stores and user data
+*.db
+*.sqlite
+*.sqlite3
+*.wal
+*.shm
+profiles/
+user-data/
+backups/
+attachments/
+
+# Local development and generated files
+.DS_Store
+.idea/
+.vscode/
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+coverage/

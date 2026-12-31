@@ -1,0 +1,92 @@
+# Threat Model
+
+## Status
+
+This is an initial design threat model. The project has no implemented messenger or deployed service. A threat-model statement is not evidence that a mitigation already exists.
+
+## 1. Assets
+
+- Message plaintext, attachments, and metadata stored on clients.
+- Identity private keys and device signing keys.
+- KEM private keys, ratchet state, message keys, and group epoch secrets.
+- Local contact-verification records and device membership state.
+- Encrypted backups and recovery material.
+- Relay queue data, routing identifiers, and delivery receipts.
+- Signed evidence objects and their assumptions/provenance.
+- Build, update, and release-signing credentials.
+
+## 2. Adversaries
+
+The design considers:
+- a curious or malicious relay operator;
+- a network observer able to monitor, delay, inject, replay, or drop traffic;
+- an attacker who compromises a relay or storage provider;
+- a malicious contact or a participant removed from a group;
+- an attacker who steals a device or obtains access to an unlocked client;
+- a compromised push-notification provider;
+- a malicious or compromised dependency, build runner, update channel, or release key;
+- a user who accidentally shares an identity secret, backup key, or recovery material.
+
+## 3. Intended security properties
+
+The future implementation should aim to ensure:
+- relays cannot decrypt message content under the stated cryptographic and endpoint assumptions;
+- unauthorized message modifications are rejected;
+- replay and stale group-state acceptance are controlled by protocol state;
+- device additions and revocations are authenticated and visible;
+- past messages remain protected after later key compromise to the extent provided by the selected forward-secure session protocol;
+- a recovered session can regain security after compromise to the extent provided by the selected PCS design;
+- evidence signatures bind exact bytes and context.
+
+These are requirements for a future implementation, not current guarantees.
+
+## 4. Trust assumptions
+
+The design necessarily depends on:
+- uncompromised client endpoints and operating systems;
+- correct use of selected cryptographic libraries;
+- authenticated public-key verification and correct safety-number or equivalent checks;
+- secure random generation and correct key/nonce lifecycle;
+- correct implementation of the selected protocol;
+- trustworthy release and update verification;
+- users not disclosing their secrets or plaintext to an attacker.
+
+If these assumptions fail, end-to-end encryption cannot preserve confidentiality.
+
+## 5. Metadata and residual risks
+
+Even when message content is encrypted, relays and network providers may observe some combination of:
+- source and destination network addresses;
+- timing, frequency, volume, and size of messages;
+- online/offline patterns;
+- opaque account, device, or routing identifiers;
+- group delivery fan-out and traffic correlation;
+- push-token and notification delivery metadata.
+
+Padding, batching, proxying, and metadata minimization may reduce some exposures but introduce trade-offs and do not automatically provide anonymity.
+
+## 6. Out of scope for the initial design baseline
+
+The project does not currently promise:
+- anonymity or resistance to global traffic analysis;
+- availability against relay censorship, outages, or denial of service;
+- confidentiality after endpoint compromise, screen capture, keylogging, or malicious accessibility software;
+- protection against coercion or a user voluntarily forwarding plaintext;
+- protection against insecure operating systems or malicious client updates;
+- FIPS 140-3 validation, independent audit, or formal verification of a deployed application;
+- mathematical impossibility of server-side backdoors in every component and environment.
+
+## 7. Required review before release
+
+Before any release is described as suitable for sensitive communications:
+- the threat model must be checked against the actual wire protocol and deployment;
+- cryptographic primitives and protocol composition must be reviewed independently;
+- parsing, state transitions, key lifecycle, and recovery must be tested;
+- multi-device and group-membership edge cases must be covered;
+- endpoint storage, backups, logs, telemetry, and crash reporting must be reviewed;
+- reproducible builds and update-key custody must be assessed;
+- an independent security review must be commissioned and its scope published.
+
+## 8. Security claims policy
+
+The project will not use absolute statements such as “unbreakable”, “impossible to hack”, “server can never interfere”, or “mathematically excludes every backdoor”. Claims must identify the exact property, assumptions, tested or proven component, and residual risks.

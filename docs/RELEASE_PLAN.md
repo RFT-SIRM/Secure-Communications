@@ -1,0 +1,47 @@
+# Release and Zenodo Archival Plan
+
+## Current status
+
+No versioned software release or Zenodo DOI has been published for this repository. The initial public baseline is documentation-only.
+
+## Release sequence
+
+For each release:
+
+1. Review the project passport, README, license, threat model, and protocol status.
+2. Validate citation metadata and .zenodo.json.
+3. Run documentation, link, and metadata checks.
+4. Freeze the intended contents at a Git commit.
+5. Create an immutable version tag and GitHub Release from that commit.
+6. Ensure Zenodo GitHub integration archives that release.
+7. Verify the Zenodo record, metadata, archived files, version DOI, and concept DOI.
+8. Add the DOI links to README.md and PROJECT_PASSPORT.md in a subsequent commit.
+
+## First archive
+
+The first Zenodo record should be explicitly described as an architecture/specification baseline, not a functional messenger. It should include:
+- exact GitHub repository and release tag;
+- release date and version;
+- author name, ORCID, and RFT-SIRM affiliation;
+- BUSL-1.1 license metadata;
+- a concise description of the documentation-only scope;
+- source archive and checksums as provided by the archive service.
+
+## DOI handling
+
+A DOI must never be guessed or inserted before Zenodo confirms the published record. Use the version-specific DOI for a particular archived release and the concept DOI for the project as a whole. Preserve the metadata and file set of each published version.
+
+## Release gates before a functional alpha
+
+A functional alpha requires, at minimum:
+- approved threat model and protocol-selection record;
+- implementation scope and explicit non-goals;
+- automated tests for parser, state machine, cryptographic integration, and key lifecycle;
+- dependency and license review;
+- reproducible build and provenance metadata;
+- a security reporting channel;
+- no critical or high unresolved security findings in the release scope.
+
+## Production gate
+
+No production-ready claim should be made before an independent security review of the actual implementation, documented remediation of findings, deployment and update-key review, and a public statement of what the review did and did not cover.

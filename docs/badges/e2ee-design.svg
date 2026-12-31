@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="168" height="34" viewBox="0 0 168 34" role="img" aria-label="PRIVACY MODEL: E2EE DESIGN TARGET">
+<defs>
+  <linearGradient id="badge-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#CBEAFF"/><stop offset="1" stop-color="#9DD6FF"/></linearGradient>
+  <linearGradient id="badge-rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2D7FC1"/><stop offset=".5" stop-color="#FFFFFF"/><stop offset="1" stop-color="#2D7FC1"/></linearGradient>
+</defs>
+<rect x="1.2" y="1.2" width="165.6" height="31.6" rx="8" fill="none" stroke="#2D7FC1" stroke-opacity=".18" stroke-width="3"/>
+<rect x="1.2" y="1.2" width="165.6" height="31.6" rx="8" fill="url(#badge-bg)" stroke="url(#badge-rim)" stroke-width="1.35"/>
+<path d="M9 3.1H159" stroke="#FFFFFF" stroke-opacity=".88" stroke-width=".9" stroke-linecap="round"/>
+<circle cx="17" cy="17" r="10.1" fill="#FFFFFF" fill-opacity=".78" stroke="#2D7FC1" stroke-width="1"/>
+<circle cx="17" cy="17" r="7.6" fill="none" stroke="#2D7FC1" stroke-opacity=".32" stroke-width=".75"/>
+<g fill='none' stroke='#2D7FC1' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'><rect x='11.5' y='15' width='11' height='8' rx='1.5'/><path d='M14 15v-2.5a3 3 0 0 1 6 0V15M17 18v2'/></g>
+<text x="31" y="13" font-family="Arial,Helvetica,sans-serif" font-size="6.0" font-weight="700" letter-spacing=".48" fill="#2D7FC1">PRIVACY MODEL</text>
+<text x="31" y="25.8" font-family="Arial,Helvetica,sans-serif" font-size="7.05" font-weight="700" letter-spacing=".02" fill="#263442">E2EE DESIGN TARGET</text>
+<circle cx="155.5" cy="17" r="4.5" fill="#9DD6FF" stroke="#2D7FC1" stroke-width=".9"/><circle cx="155.5" cy="17" r="1.35" fill="#2D7FC1"/>
+</svg>

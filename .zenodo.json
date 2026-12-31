@@ -1,0 +1,22 @@
+{
+  "title": "RFT-SIRM Secure Communications",
+  "upload_type": "software",
+  "description": "Architecture and protocol-requirements baseline for a planned local-first, end-to-end encrypted communications platform. This release archive must not be described as a functional messenger unless the archived version actually contains and documents working implementation.",
+  "creators": [
+    {
+      "name": "Zaprudnov, Evgeny",
+      "affiliation": "RFT-SIRM",
+      "orcid": "0009-0007-8052-390X"
+    }
+  ],
+  "license": "BUSL-1.1",
+  "keywords": [
+    "secure communications",
+    "end-to-end encryption",
+    "post-quantum cryptography",
+    "secure messaging",
+    "formal methods",
+    "RFT-SIRM"
+  ],
+  "access_right": "open"
+}

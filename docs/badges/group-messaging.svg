@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="168" height="34" viewBox="0 0 168 34" role="img" aria-label="GROUP MESSAGING: MLS INTEGRATION PLAN">
+<defs>
+  <linearGradient id="badge-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E5E0F7"/><stop offset="1" stop-color="#C6B9EE"/></linearGradient>
+  <linearGradient id="badge-rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6B5AAB"/><stop offset=".5" stop-color="#FFFFFF"/><stop offset="1" stop-color="#6B5AAB"/></linearGradient>
+</defs>
+<rect x="1.2" y="1.2" width="165.6" height="31.6" rx="8" fill="none" stroke="#6B5AAB" stroke-opacity=".18" stroke-width="3"/>
+<rect x="1.2" y="1.2" width="165.6" height="31.6" rx="8" fill="url(#badge-bg)" stroke="url(#badge-rim)" stroke-width="1.35"/>
+<path d="M9 3.1H159" stroke="#FFFFFF" stroke-opacity=".88" stroke-width=".9" stroke-linecap="round"/>
+<circle cx="17" cy="17" r="10.1" fill="#FFFFFF" fill-opacity=".78" stroke="#6B5AAB" stroke-width="1"/>
+<circle cx="17" cy="17" r="7.6" fill="none" stroke="#6B5AAB" stroke-opacity=".32" stroke-width=".75"/>
+<g fill='none' stroke='#6B5AAB' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'><circle cx='17' cy='11' r='2.1'/><circle cx='11.5' cy='21' r='2.1'/><circle cx='22.5' cy='21' r='2.1'/><path d='m15.9 13-3.3 5.8M18.1 13l3.3 5.8M13.6 21h6.8'/></g>
+<text x="31" y="13" font-family="Arial,Helvetica,sans-serif" font-size="6.0" font-weight="700" letter-spacing=".48" fill="#6B5AAB">GROUP MESSAGING</text>
+<text x="31" y="25.8" font-family="Arial,Helvetica,sans-serif" font-size="6.45" font-weight="700" letter-spacing=".02" fill="#263442">MLS INTEGRATION PLAN</text>
+<circle cx="155.5" cy="17" r="4.5" fill="#C6B9EE" stroke="#6B5AAB" stroke-width=".9"/><circle cx="155.5" cy="17" r="1.35" fill="#6B5AAB"/>
+</svg>

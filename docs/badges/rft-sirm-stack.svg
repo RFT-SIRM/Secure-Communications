@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="168" height="34" viewBox="0 0 168 34" role="img" aria-label="RFT-SIRM STACK: INTEGRATION POINTS">
+<defs>
+  <linearGradient id="badge-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C7F1E8"/><stop offset="1" stop-color="#95DDCE"/></linearGradient>
+  <linearGradient id="badge-rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#218B7A"/><stop offset=".5" stop-color="#FFFFFF"/><stop offset="1" stop-color="#218B7A"/></linearGradient>
+</defs>
+<rect x="1.2" y="1.2" width="165.6" height="31.6" rx="8" fill="none" stroke="#218B7A" stroke-opacity=".18" stroke-width="3"/>
+<rect x="1.2" y="1.2" width="165.6" height="31.6" rx="8" fill="url(#badge-bg)" stroke="url(#badge-rim)" stroke-width="1.35"/>
+<path d="M9 3.1H159" stroke="#FFFFFF" stroke-opacity=".88" stroke-width=".9" stroke-linecap="round"/>
+<circle cx="17" cy="17" r="10.1" fill="#FFFFFF" fill-opacity=".78" stroke="#218B7A" stroke-width="1"/>
+<circle cx="17" cy="17" r="7.6" fill="none" stroke="#218B7A" stroke-opacity=".32" stroke-width=".75"/>
+<g fill='none' stroke='#218B7A' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='2'/><circle cx='22' cy='12' r='2'/><circle cx='17' cy='22' r='2'/><path d='m14 12h6M13 13.8l3 6.2M21 13.8l-3 6.2'/></g>
+<text x="31" y="13" font-family="Arial,Helvetica,sans-serif" font-size="6.0" font-weight="700" letter-spacing=".48" fill="#218B7A">RFT-SIRM STACK</text>
+<text x="31" y="25.8" font-family="Arial,Helvetica,sans-serif" font-size="7.05" font-weight="700" letter-spacing=".02" fill="#263442">INTEGRATION POINTS</text>
+<circle cx="155.5" cy="17" r="4.5" fill="#95DDCE" stroke="#218B7A" stroke-width=".9"/><circle cx="155.5" cy="17" r="1.35" fill="#218B7A"/>
+</svg>
