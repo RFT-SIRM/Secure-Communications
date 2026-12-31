@@ -236,13 +236,19 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("experimental, single-node relay-transport release", release_plan)
         self.assertIn("not a functional end-to-end messaging alpha", release_plan)
 
-    def test_ci_covers_supported_operating_systems(self) -> None:
+    def test_ci_covers_supported_python_versions_and_operating_systems(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("runs-on: ${{ matrix.os }}", workflow)
         self.assertIn("os: ubuntu-latest", workflow)
         self.assertIn("os: macos-26-intel", workflow)
         self.assertIn("os: windows-latest", workflow)
+        self.assertIn('python-version: "3.14"', workflow)
+        self.assertEqual(workflow.count('python-version: "3.15"'), 3)
         self.assertGreaterEqual(workflow.count("shell: bash"), 4)
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        classifiers = project["project"]["classifiers"]
+        self.assertIn("Programming Language :: Python :: 3.14", classifiers)
+        self.assertIn("Programming Language :: Python :: 3.15", classifiers)
 
     def test_codeql_workflow_is_pinned_and_minimally_scoped(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "codeql.yml").read_text(encoding="utf-8")

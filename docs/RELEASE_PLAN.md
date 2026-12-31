@@ -10,7 +10,7 @@ The published v0.1.0 Git tag and Zenodo archive remain unchanged. The current ma
 
 ## Continuous integration
 
-The repository workflows run a five-configuration matrix (Ubuntu with Python 3.11, 3.12, and 3.13; macOS and Windows with Python 3.13), alongside a separate CodeQL Python analysis. CI validates metadata and documentation, runs storage and HTTP regression tests, builds source and wheel distributions, verifies source archive contents, checks the installed console entry point and dependency consistency, and smoke-tests the wheel. Both required workflows must complete successfully for the exact commit being tagged.
+The repository workflows run a seven-configuration matrix (Ubuntu with Python 3.11, 3.12, 3.13, 3.14, and 3.15; macOS and Windows with Python 3.15), alongside a separate CodeQL Python analysis. CI validates metadata and documentation, runs storage and HTTP regression tests, builds source and wheel distributions, verifies source archive contents, checks the installed console entry point and dependency consistency, and smoke-tests the wheel. Both required workflows must complete successfully for the exact commit being tagged.
 
 ## Release scope: 0.2.0 transport prototype
 

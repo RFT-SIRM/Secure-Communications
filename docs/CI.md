@@ -22,7 +22,7 @@ The workflow uses read-only repository permissions, does not require secrets, ch
 
 The repository also runs a separate CodeQL Python analysis on pushes and pull requests to main, on a weekly schedule, and on manual dispatch. The CodeQL action is pinned to a full commit SHA.
 
-The repository validation workflow runs on Ubuntu with Python 3.11, 3.12, and 3.13, plus macOS and Windows with Python 3.13. This covers the full Python-version matrix on Linux and a supported interpreter on the two other claimed desktop operating systems. For every matrix entry it:
+The repository validation workflow runs on Ubuntu with Python 3.11, 3.12, 3.13, 3.14, and 3.15, plus macOS and Windows with Python 3.15. This covers the full Python-version matrix on Linux and a supported interpreter on the two other claimed desktop operating systems. For every matrix entry it:
 - installs the package from the checked-out source;
 - enforces a 10-second maximum idle wait and a 30-second total receive deadline for HTTP request bodies;
 - checks the installed sirm-relay console entry point and dependency consistency;
