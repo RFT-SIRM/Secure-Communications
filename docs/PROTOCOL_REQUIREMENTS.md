@@ -2,7 +2,7 @@
 
 ## Status
 
-Requirements only. This document is not a wire protocol specification and does not authorize implementation of a custom cryptographic protocol.
+These are requirements for the future end-to-end session, identity, and group protocols. This document is not a wire protocol specification and does not authorize implementation of a custom cryptographic protocol. The separate experimental relay transport API on `main` is documented in [Relay Contract](RELAY.md); it does not define or secure client sessions.
 
 ## 1. Security and session requirements
 

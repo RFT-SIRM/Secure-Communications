@@ -2,7 +2,7 @@
 
 ## Project maturity
 
-Secure Communications is currently at the architecture and protocol-requirements stage. It does not yet provide a working messenger or a production security boundary. Do not use this repository or any future experimental build for sensitive, regulated, or production communications.
+The repository contains an experimental single-node relay for opaque client-produced envelopes. It does not provide the end-to-end session protocol, client identity, a ratchet, forward secrecy, post-compromise security, or a complete messaging application. The relay prototype is not a production security boundary. Do not use it for sensitive, regulated, or production communications.
 
 ## Reporting a potential vulnerability
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-This is an initial design threat model. The project has no implemented messenger or deployed service. A threat-model statement is not evidence that a mitigation already exists.
+This threat model covers the design and the experimental single-node relay currently on `main`. The relay implements only bounded opaque-envelope storage and transport controls. It is not a deployed end-to-end messenger; a threat-model statement or passing regression test is not evidence of complete communications security.
 
 ## 1. Assets
 
@@ -87,6 +87,17 @@ Before any release is described as suitable for sensitive communications:
 - reproducible builds and update-key custody must be assessed;
 - an independent security review must be commissioned and its scope published.
 
-## 8. Security claims policy
+## 8. Current relay controls and residual risks
+
+The current relay source implements:
+- distinct administrator, writer, and reader bearer capabilities, with only capability digests persisted;
+- capability validation before accepting a message request body and constant-time digest comparison;
+- bounded envelope sizes, bounded concurrent request handlers, per-mailbox/global queue and record quotas, and message/mailbox TTL;
+- transactional sequence allocation, idempotency-key conflict detection, and administrative mailbox revocation;
+- a private local SQLite database file and strict binary request framing.
+
+These controls are specific to the relay transport code. They do not authenticate the human sender, prove envelope authenticity, encrypt message content, protect an endpoint, provide a session ratchet, or prevent an operator from delaying or deleting traffic. The service has no built-in public TLS termination or per-client rate limiter; non-loopback deployment requires a separately secured TLS reverse proxy and network controls. A relay database, WAL files, snapshots, and backups remain sensitive operational data.
+
+## 9. Security claims policy
 
 The project will not use absolute statements such as “unbreakable”, “impossible to hack”, “server can never interfere”, or “mathematically excludes every backdoor”. Claims must identify the exact property, assumptions, tested or proven component, and residual risks.

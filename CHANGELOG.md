@@ -2,6 +2,14 @@
 
 All notable project changes are recorded here. Dates use ISO 8601.
 
+## [Unreleased]
+
+- Added the first experimental opaque-envelope relay service with SQLite-backed bounded queues.
+- Added separate administrator, writer, and reader capabilities; mailbox revocation; idempotent enqueue; polling; acknowledgement; and message expiry.
+- Added strict HTTP request framing, bounded request concurrency, capability prevalidation, and private local database creation.
+- Added storage and HTTP regression tests, package metadata, and a Python 3.11–3.13 CI build/test matrix.
+- Kept the relay separate from session cryptography and documented its transport-only security boundary.
+
 ## [0.1.0] - 2026-12-31
 
 - Established the RFT-SIRM Secure Communications project passport and versioned architecture baseline.

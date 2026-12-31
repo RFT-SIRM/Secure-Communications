@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sirm-secure-communications"
+version = "0.2.0.dev0"
+description = "Opaque, bounded relay transport for RFT-SIRM Secure Communications"
+readme = "README.md"
+license = "BUSL-1.1"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "Evgeny Zaprudnov" }]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Communications :: Chat",
+]
+
+[project.scripts]
+sirm-relay = "sirm_relay.cli:main"
+
+[project.urls]
+Repository = "https://github.com/RFT-SIRM/Secure-Communications"
+Issues = "https://github.com/RFT-SIRM/Secure-Communications/issues"
+Security = "https://github.com/RFT-SIRM/Secure-Communications/security"
+License = "https://github.com/RFT-SIRM/Secure-Communications/blob/main/LICENSE"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

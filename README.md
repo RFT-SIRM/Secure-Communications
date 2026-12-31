@@ -4,7 +4,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/PROJECT_PASSPORT.md"><img src="docs/badges/project-status.svg" width="151" height="31" alt="Project status: architecture phase"></a>&nbsp;&nbsp;
+  <a href="docs/PROJECT_PASSPORT.md"><img src="docs/badges/project-status.svg" width="151" height="31" alt="Project status: experimental relay prototype"></a>&nbsp;&nbsp;
   <a href="docs/ARCHITECTURE.md"><img src="docs/badges/e2ee-design.svg" width="151" height="31" alt="End-to-end encryption architecture target"></a>&nbsp;&nbsp;
   <a href="docs/CRYPTOGRAPHIC_PROFILE.md"><img src="docs/badges/pqc-baseline.svg" width="151" height="31" alt="Post-quantum cryptographic baseline under review"></a>&nbsp;&nbsp;
   <a href="docs/IDENTITY_AND_KEY_MANAGEMENT.md"><img src="docs/badges/device-identity.svg" width="151" height="31" alt="Device identity and lifecycle requirements"></a>&nbsp;&nbsp;
@@ -15,14 +15,14 @@
   <a href="docs/PROTOCOL_REQUIREMENTS.md"><img src="docs/badges/group-messaging.svg" width="151" height="31" alt="Group messaging: MLS integration under evaluation"></a>&nbsp;&nbsp;
   <a href="docs/ARCHITECTURE.md"><img src="docs/badges/realtime-media.svg" width="151" height="31" alt="Real-time media: WebRTC and SFrame design"></a>&nbsp;&nbsp;
   <a href="docs/VERIFICATION_STRATEGY.md"><img src="docs/badges/formal-methods.svg" width="151" height="31" alt="Lean 4 formal protocol model planned"></a>&nbsp;&nbsp;
-  <a href=".github/workflows/ci.yml"><img src="docs/badges/ci-workflow.svg" width="151" height="31" alt="Repository CI: documentation and metadata checks"></a>&nbsp;&nbsp;
+  <a href=".github/workflows/ci.yml"><img src="docs/badges/ci-workflow.svg" width="151" height="31" alt="Repository CI: relay tests, packaging and repository validation"></a>&nbsp;&nbsp;
   <a href="LICENSE"><img src="docs/badges/license.svg" width="151" height="31" alt="BUSL 1.1 source available license"></a>
 </p>
 
 **Project passport:** [docs/PROJECT_PASSPORT.md](docs/PROJECT_PASSPORT.md)  
-**Release baseline:** 0.1.0 · 31 December 2026  
-**Status:** architecture and protocol baseline  
-**CI:** [GitHub Actions checks](https://github.com/RFT-SIRM/Secure-Communications/actions/workflows/ci.yml) — documentation, metadata, link, and SVG validation  
+**Published release:** `v0.1.0` · 31 December 2026  
+**Current branch:** experimental relay implementation, unreleased (`0.2.0.dev0`)  
+**CI:** [GitHub Actions checks](https://github.com/RFT-SIRM/Secure-Communications/actions/workflows/ci.yml) — repository checks, relay tests, and package build on Python 3.11–3.13  
 **License:** [BUSL-1.1](LICENSE) — source-available, not an Open Source license  
 **Author:** Evgeny Zaprudnov · [ORCID 0009-0007-8052-390X](https://orcid.org/0009-0007-8052-390X) · RFT-SIRM
 
@@ -61,6 +61,14 @@ The detailed scope is in [Architecture](docs/ARCHITECTURE.md), [Protocol Require
 
 See [Verification Strategy](docs/VERIFICATION_STRATEGY.md) for the boundaries of each integration.
 
+## Current relay implementation
+
+The `main` branch now includes an experimental, single-node relay for opaque binary envelopes. It is an unreleased development increment after the archived `v0.1.0` snapshot and is not included in the v0.1.0 Zenodo record.
+
+The implementation provides bounded SQLite storage, separate administrator/writer/reader bearer capabilities, message TTL, queue quotas, idempotent submission, polling, acknowledgement, and administrative mailbox revocation. The relay stores the binary envelope without parsing or decrypting it. The API contract and limits are recorded in [docs/RELAY.md](docs/RELAY.md).
+
+This is the transport foundation only. It does not implement end-to-end session encryption, key exchange, sender/device identity, a ratchet, forward secrecy, post-compromise security, MLS, or real-time media. ARITHION, SIRM-Core, SIRM-Security, and SIRM-Studio are deliberately not forced into the relay as substitutes for those missing protocol components.
+
 ## Security boundaries
 
 - Post-quantum algorithms alone do not make a messaging protocol secure.
@@ -74,19 +82,19 @@ The current implementation status and excluded guarantees are recorded in [Threa
 
 ## Development status
 
-**Current baseline: 0.1.0 architecture and protocol foundation.** This release consolidates the project's scope, system architecture, protocol and identity requirements, cryptographic profile, threat model, verification strategy, licensing, attribution, and repository validation. Subsequent engineering work follows the staged gates below.
+**Published baseline:** `v0.1.0` remains the archived architecture and protocol foundation. **Current `main`:** experimental relay transport implementation, version `0.2.0.dev0`, not yet released or archived on Zenodo.
 
-Planned gates:
+Next gates:
 
-1. Review and freeze protocol requirements and threat model.
-2. Select reviewed cryptographic/session components; document interoperability and downgrade behavior.
+1. Review the relay contract, deployment boundary, storage limits, and operational procedures.
+2. Select reviewed one-to-one session and identity components; document interoperability and downgrade behavior.
 3. Formalize critical protocol state transitions and invariants.
-4. Implement a minimal, testable 1:1 text-message vertical slice.
+4. Implement a minimal, testable 1:1 text-message vertical slice using the selected protocol.
 5. Add multi-device and group messaging only after the 1:1 protocol is independently reviewed.
 6. Add files and real-time media as separate protocol surfaces.
 7. Complete security testing and independent review before any production-readiness claim.
 
-See [CI and repository checks](docs/CI.md) for the automated validation scope.
+See [CI and repository checks](docs/CI.md) for the automated validation scope and [Release Plan](docs/RELEASE_PLAN.md) for release gates.
 
 ## Citation and archival record
 

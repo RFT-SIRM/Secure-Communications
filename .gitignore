@@ -7,6 +7,11 @@
 *.p12
 *.pfx
 *.jks
+*.seed
+*.secret
+*.token
+*.private
+*.egg-info/
 secrets/
 private-keys/
 credentials/
@@ -15,6 +20,9 @@ credentials/
 *.db
 *.sqlite
 *.sqlite3
+*-wal
+*-shm
+*-journal
 *.wal
 *.shm
 profiles/

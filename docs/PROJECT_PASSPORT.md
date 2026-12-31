@@ -13,12 +13,13 @@
 | Project type | Research and software engineering |
 | Public status | Public repository |
 | Version | 0.1.0 |
-| Current stage | Architecture and protocol baseline |
+| Current stage | Architecture and protocol baseline (v0.1.0 release) |
 | Maturity | Versioned project foundation |
 | Initial documentation baseline | 31 December 2026 |
 | License | BUSL-1.1; see the complete LICENSE file |
 | Zenodo version DOI (v0.1.0) | https://doi.org/10.5281/zenodo.25832337 |
 | Zenodo concept DOI | https://doi.org/10.5281/zenodo.25832336 |
+| Current main branch | Experimental opaque relay prototype; unreleased 0.2.0.dev0 |
 
 ## Purpose
 
@@ -41,7 +42,11 @@ These are objectives, not claims of existing functionality.
 
 ## Current contents
 
-Version 0.1.0 consolidates the project passport, system architecture, trust boundaries, protocol and identity requirements, cryptographic profile, threat model, verification strategy, licensing and citation metadata, release procedure, and automated repository validation.
+Version 0.1.0 is the archived architecture and protocol baseline. The subsequent unreleased main-branch increment adds an experimental single-node relay for bounded opaque-envelope storage and delivery, documented in [Relay Contract](RELAY.md). Its package version is 0.2.0.dev0; it is not part of the v0.1.0 Git tag or Zenodo archive.
+
+## Current main-branch implementation
+
+The relay prototype supports temporary opaque-envelope transport with SQLite storage, separated bearer capabilities, queue limits, TTL, idempotent submission, polling, acknowledgement, and mailbox revocation. It does not implement end-to-end session cryptography, user/device identity, a ratchet, forward secrecy, post-compromise security, MLS, or media transport.
 
 ## Explicit non-claims
 

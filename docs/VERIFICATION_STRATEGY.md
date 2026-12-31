@@ -2,7 +2,7 @@
 
 ## Status
 
-Strategy only. No protocol model or implementation-refinement proof has been added to this repository.
+The end-to-end protocol verification strategy remains prospective; no protocol state model or implementation-refinement proof has been added. The current relay source has finite unit and HTTP regression tests, but those tests are not a formal proof or independent security review.
 
 ## 1. What formal verification can establish
 
@@ -49,6 +49,10 @@ Every verification result should record:
 - independent checker status where applicable;
 - known limitations and remaining obligations.
 
-## 7. Security testing beyond proofs
+## 7. Current relay test scope
+
+The experimental relay test suite covers capability separation, private database-file permissions, bounded queues and idempotency records, TTL cleanup, transactional monotonic sequence allocation under concurrent submissions, mailbox revocation, strict HTTP input handling, and opaque send/poll/ack behavior. These are regression checks for the implemented code paths; they do not prove security against all inputs or deployment environments.
+
+## 8. Security testing beyond proofs
 
 The release process must include adversarial parser tests, fuzzing, state-machine testing, replay and reordering scenarios, key lifecycle tests, dependency review, build provenance, and independent cryptographic review. Passing tests is evidence about tested cases, not a mathematical proof of overall security.

@@ -4,11 +4,13 @@
 
 The first versioned project baseline is 0.1.0, dated 31 December 2026. The GitHub tag and release identify the source snapshot; the published Zenodo archive is recorded under version DOI [10.5281/zenodo.25832337](https://doi.org/10.5281/zenodo.25832337) and Concept DOI [10.5281/zenodo.25832336](https://doi.org/10.5281/zenodo.25832336).
 
-The v0.1.0 GitHub Release is not marked immutable (`immutable: false`). Repository-level immutable releases were not active when it was published; enabling the setting now will protect future releases only and will not retroactively change v0.1.0.
+## Main branch after v0.1.0
+
+The published v0.1.0 Git tag and Zenodo archive remain unchanged. The current main branch contains an experimental relay implementation packaged as 0.2.0.dev0. That source is not part of the v0.1.0 archive and must not be described or cited using the v0.1.0 version DOI. A subsequent release requires its own Git tag, GitHub Release, metadata update, and Zenodo version record.
 
 ## Continuous integration
 
-The GitHub Actions workflow at .github/workflows/ci.yml runs on pushes to main, pull requests targeting main, version tags matching v*, and manual dispatch. The workflow performs documentation, metadata, link, SVG, CFF, Zenodo JSON, license-parameter, and repository-policy checks on Python 3.11, 3.12, and 3.13. A release candidate must have a successful run for the exact commit being tagged.
+The GitHub Actions workflow at .github/workflows/ci.yml runs on pushes to main, pull requests targeting main, version tags matching v*, and manual dispatch. It validates repository metadata and documentation, runs source/storage/HTTP regression tests, builds the source and wheel distributions, and smoke-tests the wheel on Python 3.11, 3.12, and 3.13. A release candidate must have a successful run for the exact commit being tagged.
 
 ## Release sequence
 
@@ -18,7 +20,7 @@ For each release:
 2. Validate citation metadata and .zenodo.json.
 3. Run documentation, link, and metadata checks.
 4. Freeze the intended contents at a Git commit.
-5. Before publishing, enable repository-level immutable releases; then create the version tag and GitHub Release from that commit. After publication, verify that GitHub marks the release as immutable.
+5. Create the version tag and GitHub Release from that exact commit only after its CI run has succeeded.
 6. Ensure Zenodo GitHub integration archives that release.
 7. Verify the Zenodo record, metadata, archived files, version DOI, and concept DOI.
 8. Add the DOI links to README.md and PROJECT_PASSPORT.md in a subsequent commit.
@@ -40,9 +42,10 @@ A DOI must never be guessed or inserted before Zenodo confirms the published rec
 ## Release gates before a functional alpha
 
 A functional alpha requires, at minimum:
+- reviewed relay contract and deployment boundary;
 - approved threat model and protocol-selection record;
 - implementation scope and explicit non-goals;
-- automated tests for parser, state machine, cryptographic integration, and key lifecycle;
+- automated tests for parser, relay state, session state machine, cryptographic integration, and key lifecycle;
 - dependency and license review;
 - reproducible build and provenance metadata;
 - a security reporting channel;

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import tomllib
 import unittest
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
@@ -180,9 +181,26 @@ class RepositoryStructureTests(unittest.TestCase):
 
     def test_sensitive_local_data_is_ignored(self) -> None:
         ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
-        for entry in ("*.pem", "*.key", "*.p12", ".env", "private-keys/", "backups/", "user-data/"):
+        for entry in ("*.pem", "*.key", "*.p12", "*.seed", "*.secret", "*.token", "*.private", "*.egg-info/", ".env", "private-keys/", "backups/", "user-data/", "*-wal", "*-shm", "*-journal"):
             with self.subTest(entry=entry):
                 self.assertIn(entry, ignore)
+
+    def test_unreleased_relay_package_is_separate_from_v010_archive(self) -> None:
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertEqual(project["project"]["name"], "sirm-secure-communications")
+        self.assertEqual(project["project"]["version"], "0.2.0.dev0")
+        self.assertEqual(project["project"].get("dependencies", []), [])
+        self.assertTrue((ROOT / "src" / "sirm_relay" / "server.py").is_file())
+        self.assertTrue((ROOT / "src" / "sirm_relay" / "store.py").is_file())
+        relay_doc = (ROOT / "docs" / "RELAY.md").read_text(encoding="utf-8").lower()
+        self.assertIn("forward secrecy", relay_doc)
+        self.assertIn("bearer secret", relay_doc)
+        readme = README.read_text(encoding="utf-8").lower()
+        self.assertIn("not included in the v0.1.0 zenodo record", readme)
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("python -m unittest discover", workflow)
+        self.assertIn("python -m build", workflow)
+        self.assertIn("smoke-test the built wheel", workflow)
 
 
 if __name__ == "__main__":

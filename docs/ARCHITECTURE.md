@@ -2,7 +2,7 @@
 
 ## 1. Status and design rule
 
-This document describes a target architecture, not a deployed system. Component boundaries are requirements for future design and implementation. No protocol, relay, application, or cryptographic session engine is implemented in this repository at the current stage.
+This document describes the target architecture. The current `main` branch additionally contains an experimental, single-node opaque-envelope relay in the transport plane; it is not a complete messaging application or session protocol. No end-to-end session engine, client identity system, group protocol, or media protocol is implemented here.
 
 The governing rule is to use reviewed standards and implementations wherever possible. A bespoke cryptographic protocol or primitive is out of scope unless an external security review establishes a specific need.
 
@@ -90,7 +90,9 @@ The relay must not receive client message keys or plaintext by design. It remain
 
 Push notifications should be opaque and avoid message content, contact names, or other sensitive plaintext.
 
-A central relay is not automatically a single point for plaintext compromise, but it can remain a single point of availability and metadata concentration. Decentralized routing is not assumed to be a security improvement and is not part of the current design baseline.
+The current relay implementation is a bounded SQLite store-and-forward service. It uses separate administrator, writer, and reader bearer capabilities; bounded binary envelope sizes and queue quotas; message expiry; idempotency records; polling and acknowledgement; and administrator mailbox revocation. Its exact API contract is documented in [Relay Contract](RELAY.md).
+
+The relay accepts opaque bytes and does not decrypt or authenticate message contents. Its bearer capabilities are transport access controls, not user/device identities. The implementation is single-node and does not provide the selected end-to-end session protocol, forward secrecy, post-compromise security, or resistance to an actively malicious relay. A central relay is not automatically a single point for plaintext compromise, but it can remain a single point of availability and metadata concentration. Decentralized routing is not assumed to be a security improvement and is not part of the current design baseline.
 
 ## 8. Attachments and file transfer
 
