@@ -1,72 +1,66 @@
 # Release and Zenodo Archival Plan
 
-## Current status
+## Published releases
 
-The first versioned project baseline is 0.1.0, dated 31 December 2026. The GitHub tag and release identify the source snapshot; the published Zenodo archive is recorded under version DOI [10.5281/zenodo.25832337](https://doi.org/10.5281/zenodo.25832337) and Concept DOI [10.5281/zenodo.25832336](https://doi.org/10.5281/zenodo.25832336).
+The project has two published versioned releases:
 
-## Main branch after v0.1.0
+| Version | Git tag | Zenodo version DOI | Scope |
+|---|---|---|---|
+| 0.1.0 | [v0.1.0](https://github.com/RFT-SIRM/Secure-Communications/releases/tag/v0.1.0) | [10.5281/zenodo.25832337](https://doi.org/10.5281/zenodo.25832337) | Architecture and protocol baseline |
+| 0.2.0 | [v0.2.0](https://github.com/RFT-SIRM/Secure-Communications/releases/tag/v0.2.0) | [10.5281/zenodo.25837363](https://doi.org/10.5281/zenodo.25837363) | Experimental single-node opaque-envelope relay transport |
 
-The published v0.1.0 Git tag and Zenodo archive remain unchanged. The current main branch is prepared as the v0.2.0 release candidate, with package, citation, Zenodo metadata, and changelog aligned to that version. Its source is not part of the v0.1.0 archive and must not be described or cited using the v0.1.0 version DOI. The v0.2.0 Git tag, GitHub Release, and Zenodo version record remain pending publication.
+The [Concept DOI 10.5281/zenodo.25832336](https://doi.org/10.5281/zenodo.25832336) identifies the project across versions. The v0.1.0 tag and archive remain unchanged.
 
-## Continuous integration
+## Exact v0.2.0 release record
 
-The repository workflows run a seven-configuration matrix (Ubuntu with Python 3.11, 3.12, 3.13, 3.14, and 3.15; macOS and Windows with Python 3.15), alongside a separate CodeQL Python analysis. CI validates metadata and documentation, runs storage and HTTP regression tests, builds source and wheel distributions, verifies source archive contents, checks the installed console entry point and dependency consistency, and smoke-tests the wheel. Both required workflows must complete successfully for the exact commit being tagged.
+- Release date: 31 December 2026.
+- Release commit: `acbfe124f9e928cb637ddb36f3783d1252609a2a`.
+- CI: seven successful configurations — Ubuntu with Python 3.11, 3.12, 3.13, 3.14, and 3.15; macOS 26 Intel and Windows with Python 3.15.
+- CodeQL: analysis workflow completed successfully for the release commit.
+- Release distributions: source archive, wheel, and `SHA256SUMS` attached to the GitHub Release by the release-assets workflow.
+- Zenodo: published v0.2.0 record with author, ORCID, RFT-SIRM affiliation, BUSL-1.1, and repository tag relation.
 
-## Release scope: 0.2.0 transport prototype
+The CodeQL workflow result is not equivalent to an empty alert inventory. High- and critical-severity alerts must be reviewed separately; a successful analysis run alone does not establish that no unresolved alerts exist.
 
-The planned 0.2.0 archive is an experimental, single-node relay-transport release. Its public claims are limited to bounded opaque-envelope storage and delivery, mailbox capabilities, expiry, idempotency, and the tested HTTP/SQLite behavior. It is not a functional end-to-end messaging alpha and must not be represented as a secure messenger or as a post-quantum messaging implementation.
+## Current main branch
 
-The transport-only release gate is:
-- exact release commit has a successful full CI matrix on the supported Python versions and operating systems;
-- source and wheel distributions build; the installed console command and isolated wheel module entry point both run; the source archive contains the license, citation/Zenodo metadata, protocol/operations documentation, and test suite;
-- relay contract, operations guide, threat model, README, changelog, and passport match the implemented code;
-- request-body reads enforce both an idle timeout and a total receive deadline;
-- no unreviewed runtime cryptographic dependency is introduced;
-- the latest CodeQL result for the release commit has been reviewed and no unresolved critical/high finding remains in the relay release scope;
-- release version, CFF, Zenodo metadata, and changelog are aligned in the release commit.
+The `v0.2.0` tag identifies the exact published source snapshot. The current `main` branch may contain post-release maintenance and documentation synchronization that are not part of the archived v0.2.0 record. Never move or rewrite a published version tag to include later maintenance. A future release must receive its own version, tag, GitHub Release, and Zenodo version DOI.
 
-The functional messaging alpha gate below remains separate and is not satisfied by the 0.2.0 transport artifact. It requires a reviewed protocol implementation, client identity/device lifecycle, session state, and interoperability evidence.
+## Release scope: v0.2.0 transport prototype
 
-## Release sequence
+The published v0.2.0 archive is an experimental, single-node relay-transport release. Its claims are limited to bounded opaque-envelope storage and delivery, mailbox capabilities, expiry, idempotency, and the tested HTTP/SQLite behavior. It is not a functional end-to-end messaging alpha and must not be represented as a secure messenger or as a post-quantum messaging implementation.
 
-For each release:
+The relay does not implement end-to-end session cryptography, user/device identity, a ratchet, forward secrecy, post-compromise security, MLS group messaging, or real-time media. These remain separate implementation and review gates.
 
-1. Review the project passport, README, license, threat model, and protocol status.
-2. Validate citation metadata and .zenodo.json.
-3. Run documentation, link, and metadata checks.
-4. Freeze the intended contents at a Git commit.
-5. Create the version tag and GitHub Release from that exact commit only after its CI run has succeeded.
-6. Confirm the release-assets workflow succeeds and attaches the source distribution, wheel, and `SHA256SUMS` to the published GitHub Release.
-7. Ensure Zenodo GitHub integration archives that release.
-8. Verify the Zenodo record, metadata, archived files, version DOI, and concept DOI.
-9. Add the DOI links to README.md and PROJECT_PASSPORT.md in a subsequent commit.
+## Procedure for the next release
 
-## Next archive: v0.2.0
+For each future release:
 
-The next Zenodo record should describe the experimental relay transport release, not the earlier architecture-only baseline. Its description and files must match the exact v0.2.0 tag commit and include:
-- exact GitHub repository and release tag;
-- release date and version;
-- author name, ORCID, and RFT-SIRM affiliation;
-- BUSL-1.1 license metadata;
-- a concise description aligned with the archived architecture, protocol, and research scope;
-- source archive and checksums as provided by the archive service.
+1. Review the project passport, README, license, threat model, protocol status, and exact implementation scope.
+2. Validate `CITATION.cff`, `.zenodo.json`, package version, and changelog.
+3. Run documentation, link, metadata, and regression checks.
+4. Freeze the intended source at a Git commit.
+5. Require a successful full CI matrix and inspect the CodeQL alert inventory for that exact commit.
+6. Resolve or formally disposition high- and critical-severity findings in the release scope before publishing.
+7. Create a new version tag and GitHub Release from the verified commit.
+8. Confirm the release-assets workflow attaches one source archive, one wheel, and `SHA256SUMS`.
+9. Verify the Zenodo record, metadata, archived files, version DOI, and concept DOI.
+10. Add the confirmed DOI and release status to the README and project passport in a subsequent maintenance commit.
 
-## DOI handling
-
-A DOI must never be guessed or inserted before Zenodo confirms the published record. Use the version-specific DOI for a particular archived release and the concept DOI for the project as a whole. Preserve the metadata and file set of each published version.
-
-## Release gates before a functional alpha
+## Requirements before a functional messaging alpha
 
 A functional alpha requires, at minimum:
-- reviewed relay contract and deployment boundary;
-- approved threat model and protocol-selection record;
-- implementation scope and explicit non-goals;
-- automated tests for parser, relay state, session state machine, cryptographic integration, and key lifecycle;
+
+- an approved, license-compatible one-to-one session implementation;
+- authenticated user and device identity with enrolment, verification, rotation, and revocation;
+- client-side session state, message-key evolution, replay and out-of-order handling;
+- interoperability tests between independent client implementations;
+- persistence, recovery, and device-lifecycle tests;
 - dependency and license review;
-- reproducible build and provenance metadata;
-- a security reporting channel;
-- no critical or high unresolved security findings in the release scope.
+- reproducible builds and provenance metadata;
+- an adversarial security test plan and independent review of the integrated protocol;
+- no unresolved critical or high security findings in the release scope.
 
 ## Production gate
 
-No production-ready claim should be made before an independent security review of the actual implementation, documented remediation of findings, deployment and update-key review, and a public statement of what the review did and did not cover.
+No production-ready claim should be made before an independent security review of the actual implementation, documented remediation of findings, deployment and update-key review, operational readiness testing, and a public statement of what the review did and did not cover.

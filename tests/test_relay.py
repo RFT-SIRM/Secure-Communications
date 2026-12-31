@@ -71,14 +71,21 @@ class RelayStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "unsupported relay database schema version"):
             RelayStore(database, clock=self.clock)
 
+    @unittest.skipUnless(os.name == "posix", "POSIX file modes are not portable")
+    def test_rejects_database_file_with_owner_execute_permission(self):
+        database = Path(self.tmp.name) / "owner-executable.sqlite3"
+        database.touch(mode=0o600)
+        database.chmod(0o700)
+        with self.assertRaisesRegex(PermissionError, "database must be private"):
+            RelayStore(database, clock=self.clock)
+
     def test_database_and_parent_directory_permissions_and_only_token_hashes_are_stored(self):
         if os.name == "posix":
             parent_mode = self.store.database.parent.stat().st_mode & 0o777
             database_mode = self.store.database.stat().st_mode & 0o777
             self.assertEqual(parent_mode & 0o077, 0)
             self.assertEqual(parent_mode & 0o700, 0o700)
-            self.assertEqual(database_mode & 0o077, 0)
-            self.assertEqual(database_mode & 0o600, 0o600)
+            self.assertEqual(database_mode, 0o600)
         with closing(self.store._connect()) as con:
             row = con.execute(
                 "SELECT writer_hash, reader_hash FROM mailboxes WHERE mailbox_id = ?",

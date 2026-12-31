@@ -121,7 +121,7 @@ class RelayStore:
             os.close(fd)
         if os.name == "posix":
             database_mode = self.database.stat().st_mode & 0o777
-            if database_mode & 0o077 or database_mode & 0o600 != 0o600:
+            if database_mode != 0o600:
                 raise PermissionError(f"database must be private (mode 0600): {self.database}")
         self._initialize()
 

@@ -20,8 +20,8 @@
 </p>
 
 **Project passport:** [docs/PROJECT_PASSPORT.md](docs/PROJECT_PASSPORT.md)  
-**Published release:** `v0.1.0` · 31 December 2026  
-**Release candidate:** `v0.2.0` · experimental relay transport · Git tag and Zenodo record pending  
+**Latest published release:** [`v0.2.0`](https://github.com/RFT-SIRM/Secure-Communications/releases/tag/v0.2.0) · 31 December 2026 · [Zenodo DOI 10.5281/zenodo.25837363](https://doi.org/10.5281/zenodo.25837363)  
+**Previous baseline:** [`v0.1.0`](https://github.com/RFT-SIRM/Secure-Communications/releases/tag/v0.1.0) · [Zenodo DOI 10.5281/zenodo.25832337](https://doi.org/10.5281/zenodo.25832337)  
 **CI:** [Repository checks](https://github.com/RFT-SIRM/Secure-Communications/actions/workflows/ci.yml) — Ubuntu/Python 3.11–3.15, macOS/Windows/Python 3.15 · [CodeQL security analysis](https://github.com/RFT-SIRM/Secure-Communications/actions/workflows/codeql.yml)  
 **License:** [BUSL-1.1](LICENSE) — source-available, not an Open Source license  
 **Author:** Evgeny Zaprudnov · [ORCID 0009-0007-8052-390X](https://orcid.org/0009-0007-8052-390X) · RFT-SIRM
@@ -63,7 +63,7 @@ Protocol implementation research and dependency gates are recorded in [Protocol 
 
 ## Current relay implementation
 
-The current `main` branch contains the `0.2.0` release candidate: an experimental, single-node relay for opaque binary envelopes. This source is separate from the archived `v0.1.0` snapshot and is not included in the v0.1.0 Zenodo record. The `v0.2.0` tag and its Zenodo version record have not yet been published.
+The published `v0.2.0` release adds an experimental, single-node relay for opaque binary envelopes. Its exact source snapshot is archived under [Zenodo DOI 10.5281/zenodo.25837363](https://doi.org/10.5281/zenodo.25837363), separate from the earlier `v0.1.0` architecture baseline. The `v0.2.0` tag is the reference for reproducing and citing that release. The current `main` branch may contain post-release maintenance that is not part of the archived tag.
 
 The implementation provides bounded SQLite storage, separate administrator/writer/reader bearer capabilities, message TTL, queue quotas, idempotent submission, polling, acknowledgement, and administrative mailbox revocation. The relay stores the binary envelope without parsing or decrypting it. The API contract and limits are recorded in [docs/RELAY.md](docs/RELAY.md); [docs/OPERATIONS.md](docs/OPERATIONS.md) explains local setup, mailbox lifecycle, request examples, storage permissions, and deployment boundaries.
 
@@ -82,7 +82,7 @@ The current implementation status and excluded guarantees are recorded in [Threa
 
 ## Development status
 
-**Published baseline:** `v0.1.0` remains the archived architecture and protocol foundation. **Current release candidate:** `v0.2.0` packages the experimental relay transport. Its Git tag and Zenodo version record are pending publication.
+**Published baseline:** `v0.1.0` remains the archived architecture and protocol foundation. **Latest published release:** `v0.2.0` packages the experimental relay transport and is archived on Zenodo under DOI [10.5281/zenodo.25837363](https://doi.org/10.5281/zenodo.25837363).
 
 Next gates:
 
@@ -94,11 +94,11 @@ Next gates:
 6. Add files and real-time media as separate protocol surfaces.
 7. Complete security testing and independent review before any production-readiness claim.
 
-See [CI and repository checks](docs/CI.md) for the automated validation scope and [Release Plan](docs/RELEASE_PLAN.md) for release gates. The 0.2.0 candidate is transport-only; it is not the functional end-to-end messaging alpha.
+See [CI and repository checks](docs/CI.md) for the automated validation scope and [Release Plan](docs/RELEASE_PLAN.md) for release gates. The 0.2.0 release is transport-only; it is not the functional end-to-end messaging alpha.
 
 ## Citation and archival record
 
-Citation metadata is maintained in [CITATION.cff](CITATION.cff) and [.zenodo.json](.zenodo.json). The v0.1.0 source snapshot is archived on Zenodo under the [version DOI 10.5281/zenodo.25832337](https://doi.org/10.5281/zenodo.25832337). The [Concept DOI 10.5281/zenodo.25832336](https://doi.org/10.5281/zenodo.25832336) identifies the project across versions. Use the version DOI when citing this exact release. DOI assignment identifies an archived record; it does not certify security, originality, or legal ownership.
+Citation metadata is maintained in [CITATION.cff](CITATION.cff) and [.zenodo.json](.zenodo.json). The v0.1.0 source snapshot is archived on Zenodo under the [version DOI 10.5281/zenodo.25832337](https://doi.org/10.5281/zenodo.25832337). The v0.2.0 source snapshot is archived under the [version DOI 10.5281/zenodo.25837363](https://doi.org/10.5281/zenodo.25837363). The [Concept DOI 10.5281/zenodo.25832336](https://doi.org/10.5281/zenodo.25832336) identifies the project across versions. Use the version-specific DOI when citing a particular release. DOI assignment identifies an archived record; it does not certify security, originality, or legal ownership.
 
 ## Security reporting
 

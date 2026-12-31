@@ -4,6 +4,9 @@ All notable project changes are recorded here. Dates use ISO 8601.
 
 ## [Unreleased]
 
+- Tightened POSIX SQLite database-file validation to require exactly mode `0600`; added a regression test for owner-execute permissions.
+- Synchronized the published v0.2.0 status and Zenodo DOI across the README, project passport, and release documentation.
+
 ## [0.2.0] - 2026-12-31
 
 - Introduced an experimental, single-node store-and-forward relay for opaque client-produced binary envelopes.
@@ -12,8 +15,8 @@ All notable project changes are recorded here. Dates use ISO 8601.
 - Hardened SQLite storage with private POSIX parent-directory and database-file permissions, WAL/full-synchronous settings, secure deletion, and explicit schema versioning that rejects unknown future schemas.
 - Added the relay contract, operator guide, threat model updates, and protocol-selection record covering Signal PQXDH/Triple Ratchet and MLS/PQ MLS standards and implementation constraints.
 - Added 34 repository, storage, and HTTP regression tests, including queue limits, capabilities, TTL, revocation, idempotency, concurrent sequence allocation, slow-upload deadlines, database permissions, schema version handling, and release-asset workflow policy.
-- Verified source and wheel distributions, archive contents, the installed console entry point, and the isolated wheel module entry point on Ubuntu/Python 3.11–3.13, macOS 26 Intel/Python 3.13, and Windows/Python 3.13.
-- Added a weekly and push/PR-triggered CodeQL analysis workflow; the release-candidate CodeQL run completed successfully.
+- Verified source and wheel distributions, archive contents, the installed console entry point, and the isolated wheel module entry point on seven CI configurations: Ubuntu/Python 3.11–3.15, macOS 26 Intel/Python 3.15, and Windows/Python 3.15.
+- Added a weekly and push/PR-triggered CodeQL analysis workflow; CodeQL analysis completed successfully on the published release commit.
 - Added a release-published workflow that verifies tag/package version alignment, rebuilds source and wheel distributions, generates SHA-256 checksums, and attaches release assets.
 - Retained BUSL-1.1 and the original author, email, affiliation, and ORCID attribution.
 

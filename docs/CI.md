@@ -52,4 +52,6 @@ The relay is a single-node transport prototype. Independent security review and 
 
 ## Release rule
 
-The exact commit proposed for a GitHub Release must have a successful CI run for that commit. The v0.2.0 release candidate on main is separate from the archived v0.1.0 snapshot; the v0.2.0 tag and Zenodo archive are not yet published.
+The published `v0.2.0` release is identified by tag `acbfe124f9e928cb637ddb36f3783d1252609a2a` and archived under [Zenodo version DOI 10.5281/zenodo.25837363](https://doi.org/10.5281/zenodo.25837363). Its CI run passed all seven configurations: Ubuntu/Python 3.11–3.15, Windows/Python 3.15, and macOS 26 Intel/Python 3.15. The published release-asset workflow also passed its test, build, archive-validation, and upload steps. Later maintenance on `main` does not alter the tagged or archived release snapshot.
+
+For future releases, the exact commit proposed for a GitHub Release must have a successful full CI run and a completed CodeQL analysis. A successful CodeQL workflow run is not, by itself, evidence that the open-alert inventory is empty; high and critical findings must be reviewed and resolved or explicitly dispositioned before release.

@@ -2,7 +2,7 @@
 
 ## Scope
 
-This guide applies to the experimental, single-node relay included in the v0.2.0 release candidate. It documents how to run and exercise the transport service. It does not configure a client cryptographic protocol or make this relay suitable for sensitive or production communications.
+This guide applies to the experimental, single-node relay published in the v0.2.0 release. It documents how to run and exercise the transport service. It does not configure a client cryptographic protocol or make this relay suitable for sensitive or production communications.
 
 The service stores opaque binary envelopes created by clients. It does not encrypt, decrypt, authenticate, or interpret their contents.
 

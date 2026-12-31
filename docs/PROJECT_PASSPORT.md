@@ -12,15 +12,15 @@
 | Affiliation | RFT-SIRM |
 | Project type | Research and software engineering |
 | Public status | Public repository |
-| Version | 0.2.0 (release candidate) |
-| Current stage | Experimental single-node relay transport (v0.2.0 candidate) |
+| Version | 0.2.0 (published release; 2026-12-31) |
+| Current stage | Experimental single-node relay transport (published v0.2.0) |
 | Maturity | Experimental transport prototype; cross-platform CI and CodeQL passed |
 | Initial documentation baseline | 31 December 2026 |
 | License | BUSL-1.1; see the complete LICENSE file |
 | Zenodo version DOI (v0.1.0) | https://doi.org/10.5281/zenodo.25832337 |
-| Zenodo version DOI (v0.2.0) | Pending publication; do not cite until confirmed |
+| Zenodo version DOI (v0.2.0) | https://doi.org/10.5281/zenodo.25837363 |
 | Zenodo concept DOI | https://doi.org/10.5281/zenodo.25832336 |
-| Current main branch | v0.2.0 release candidate; Git tag and Zenodo archive pending |
+| Current main branch | Post-release maintenance after v0.2.0; the tag identifies the archived release snapshot |
 | Protocol decision record | docs/PROTOCOL_SELECTION.md (research baseline; no session runtime approved) |
 
 ## Purpose
@@ -44,7 +44,7 @@ These are objectives, not claims of existing functionality.
 
 ## Current contents
 
-Version 0.1.0 is the archived architecture and protocol baseline. Version 0.2.0 is a release candidate that adds an experimental single-node relay for bounded opaque-envelope storage and delivery, documented in [Relay Contract](RELAY.md), with operational procedures in [Operations Guide](OPERATIONS.md). Protocol and library selection constraints are recorded in [Protocol Selection](PROTOCOL_SELECTION.md); no client session engine is integrated. The v0.2.0 tag and Zenodo version DOI remain pending publication; this release candidate is separate from the archived v0.1.0 tag and DOI.
+Version 0.1.0 is the archived architecture and protocol baseline. Version 0.2.0 is the published experimental single-node relay release for bounded opaque-envelope storage and delivery, documented in [Relay Contract](RELAY.md), with operational procedures in [Operations Guide](OPERATIONS.md). Its exact source snapshot is identified by the `v0.2.0` Git tag and archived under [Zenodo version DOI 10.5281/zenodo.25837363](https://doi.org/10.5281/zenodo.25837363). Protocol and library selection constraints are recorded in [Protocol Selection](PROTOCOL_SELECTION.md); no client session engine is integrated. The v0.2.0 archive is separate from the earlier v0.1.0 tag and DOI.
 
 ## Current main-branch implementation
 
@@ -71,4 +71,4 @@ Original project material is attributed to Evgeny Zaprudnov, with RFT-SIRM as th
 
 ## Versioning and archival
 
-Each release is identified by its versioned Git tag and GitHub Release, then archived through Zenodo. The v0.1.0 source snapshot is archived under the [version DOI](https://doi.org/10.5281/zenodo.25832337); the [Concept DOI](https://doi.org/10.5281/zenodo.25832336) identifies the project across versions.
+Each release is identified by its versioned Git tag and GitHub Release, then archived through Zenodo. The v0.1.0 source snapshot is archived under [version DOI 10.5281/zenodo.25832337](https://doi.org/10.5281/zenodo.25832337), and v0.2.0 under [version DOI 10.5281/zenodo.25837363](https://doi.org/10.5281/zenodo.25837363). The [Concept DOI 10.5281/zenodo.25832336](https://doi.org/10.5281/zenodo.25832336) identifies the project across versions.

@@ -152,9 +152,28 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn(f'version: "{version}"', citation)
         self.assertEqual(metadata.get("version"), version)
         self.assertIn(f"## [{version}] - 2026-12-31", changelog)
-        self.assertIn("| Version | 0.2.0 (release candidate) |", passport)
-        self.assertIn("Zenodo version DOI (v0.2.0) | Pending publication", passport)
+        self.assertIn("| Version | 0.2.0 (published release; 2026-12-31) |", passport)
+        self.assertIn("Zenodo version DOI (v0.2.0) | https://doi.org/10.5281/zenodo.25837363", passport)
         self.assertIn("## [0.1.0] - 2026-12-31", changelog)
+
+    def test_published_v020_status_is_consistent_across_current_documents(self) -> None:
+        paths = (
+            README,
+            ROOT / "docs" / "PROJECT_PASSPORT.md",
+            ROOT / "docs" / "CI.md",
+            ROOT / "docs" / "RELAY.md",
+            ROOT / "docs" / "OPERATIONS.md",
+            ROOT / "docs" / "RELEASE_PLAN.md",
+        )
+        for path in paths:
+            with self.subTest(path=path.relative_to(ROOT).as_posix()):
+                content = path.read_text(encoding="utf-8").lower()
+                self.assertNotIn("release candidate", content)
+                self.assertNotIn("pending publication", content)
+                self.assertNotIn("zenodo record pending", content)
+        passport = (ROOT / "docs" / "PROJECT_PASSPORT.md").read_text(encoding="utf-8")
+        self.assertIn("10.5281/zenodo.25837363", passport)
+        self.assertIn("10.5281/zenodo.25837363", README.read_text(encoding="utf-8"))
 
     def test_busl_parameters_are_complete_and_well_formed(self) -> None:
         license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
@@ -196,7 +215,7 @@ class RepositoryStructureTests(unittest.TestCase):
             with self.subTest(entry=entry):
                 self.assertIn(entry, ignore)
 
-    def test_v020_release_candidate_is_transport_only_and_separate_from_v010_archive(self) -> None:
+    def test_v020_published_release_is_transport_only_and_separate_from_v010_archive(self) -> None:
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertEqual(project["project"]["name"], "sirm-secure-communications")
         self.assertEqual(project["project"]["version"], "0.2.0")
@@ -206,7 +225,7 @@ class RepositoryStructureTests(unittest.TestCase):
         relay_doc = (ROOT / "docs" / "RELAY.md").read_text(encoding="utf-8").lower()
         operations = (ROOT / "docs" / "OPERATIONS.md").read_text(encoding="utf-8").lower()
         self.assertIn("forward secrecy", relay_doc)
-        self.assertIn("`v0.2.0` release candidate", relay_doc)
+        self.assertIn("published `v0.2.0` release", relay_doc)
         self.assertIn("30 seconds", relay_doc)
         self.assertIn("sirm-relay serve", operations)
         self.assertIn("sirm_relay_admin_token", operations)
@@ -216,7 +235,7 @@ class RepositoryStructureTests(unittest.TestCase):
         readme = README.read_text(encoding="utf-8").lower()
         self.assertIn("not included in the v0.1.0 zenodo record", readme)
         self.assertIn("`v0.2.0`", readme)
-        self.assertIn("release candidate", readme)
+        self.assertIn("latest published release", readme.lower())
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("sirm-relay --help", workflow)
         self.assertIn("python -m pip check", workflow)
