@@ -1,0 +1,13 @@
+[package]
+name = "sirm-mls-client"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94.0"
+license = "BUSL-1.1"
+description = "Experimental two-member MLS client prototype for RFT-SIRM Secure Communications"
+
+[dependencies]
+openmls = { version = "=0.10.0" }
+openmls_basic_credential = { version = "=0.7.0" }
+openmls_rust_crypto = { version = "=0.7.0" }
+openmls_traits = { version = "=0.7.0" }

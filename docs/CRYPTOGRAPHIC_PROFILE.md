@@ -2,7 +2,7 @@
 
 ## Status
 
-This document records the cryptographic baseline and standards watch for project planning. It distinguishes the capabilities available in the RFT-SIRM components from the protocol-level choices that still require selection, interoperability evidence, and review. The current one-to-one and group protocol/library findings, including licensing and external API limits, are maintained in [Protocol Selection](PROTOCOL_SELECTION.md).
+This document records the cryptographic baseline and standards watch for project planning. It distinguishes the capabilities available in the RFT-SIRM components from the protocol-level choices that still require selection, interoperability evidence, and review. The current one-to-one and group protocol/library findings, including licensing and external API limits, are maintained in [Protocol Selection](PROTOCOL_SELECTION.md). The untagged `main` branch includes an experimental two-member OpenMLS client using the classical RFC 9420 MTI ciphersuite `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`; it is not post-quantum and is not the final one-to-one protocol selection.
 
 ## 1. Existing RFT-SIRM baseline
 

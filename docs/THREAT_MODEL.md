@@ -2,7 +2,7 @@
 
 ## Status
 
-This threat model covers the design and the experimental single-node relay currently on `main`. The relay implements only bounded opaque-envelope storage and transport controls. It is not a deployed end-to-end messenger; a threat-model statement or passing regression test is not evidence of complete communications security.
+This threat model covers the design, the experimental single-node relay, and the boundaries of the untagged two-member MLS client prototype on `main`. The relay implements only bounded opaque-envelope storage and transport controls. The MLS prototype demonstrates a limited client-side RFC 9420 flow with an explicit identity-label expectation and ephemeral in-memory storage. Neither is a deployed end-to-end messenger; threat-model statements and passing tests are not evidence of complete communications security.
 
 ## 1. Assets
 
@@ -100,6 +100,17 @@ The current relay source implements:
 
 These controls are specific to the relay transport code. They do not authenticate the human sender, prove envelope authenticity, encrypt message content, protect an endpoint, provide a session ratchet, or prevent an operator from delaying or deleting traffic. The service has no built-in public TLS termination or per-client rate limiter; non-loopback deployment requires a separately secured TLS reverse proxy and network controls. A relay database, WAL files, snapshots, and backups remain sensitive operational data.
 
-## 9. Security claims policy
+## 9. Experimental MLS client residual risks
+
+The `sirm-mls-client` prototype:
+- validates incoming KeyPackages through OpenMLS and checks the credential label against an expected identity value;
+- validates the Welcome and compares its verified sender credential label to an expected inviter label;
+- uses a classical MLS ciphersuite, not a post-quantum profile;
+- stores private MLS state only in an in-memory provider;
+- has no trusted Authentication Service, contact-verification ceremony, persistent storage, recovery, Delivery Service, or independent interoperability test.
+
+The expected credential-label value must come from an independently trusted source. Label equality itself is not a proof of civil identity or device ownership. Rejected Welcome staging consumes the one-time KeyPackage private material; the client must generate a new KeyPackage rather than reuse it.
+
+## 10. Security claims policy
 
 The project will not use absolute statements such as “unbreakable”, “impossible to hack”, “server can never interfere”, or “mathematically excludes every backdoor”. Claims must identify the exact property, assumptions, tested or proven component, and residual risks.

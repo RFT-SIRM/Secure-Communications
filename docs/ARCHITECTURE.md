@@ -2,7 +2,7 @@
 
 ## 1. Status and design rule
 
-This document describes the target architecture. The current `main` branch additionally contains an experimental, single-node opaque-envelope relay in the transport plane; it is not a complete messaging application or session protocol. No end-to-end session engine, client identity system, group protocol, or media protocol is implemented here.
+This document describes the target architecture. The published `v0.2.0` release contains the experimental single-node opaque-envelope relay. The current untagged `main` branch additionally contains an isolated two-member MLS client prototype. Neither increment is a complete messaging application or production security boundary.
 
 The governing rule is to use reviewed standards and implementations wherever possible. A bespoke cryptographic protocol or primitive is out of scope unless an external security review establishes a specific need.
 
@@ -62,7 +62,7 @@ One-to-one messaging requires a reviewed session protocol that supports:
 - session reset and re-establishment rules;
 - downgrade resistance and version negotiation.
 
-The session protocol has not yet been selected. ML-KEM key establishment by itself is not a ratchet and does not provide forward secrecy for every subsequent message. Do not implement a project-specific ratchet before the protocol-selection review.
+The final one-to-one session protocol has not yet been selected. ML-KEM key establishment by itself is not a ratchet and does not provide forward secrecy for every subsequent message. Do not implement a project-specific ratchet before the protocol-selection review. The two-member MLS prototype is an implementation experiment for the group-protocol baseline, not a substitute for the one-to-one protocol decision.
 
 ## 6. Group messaging plane
 
@@ -74,7 +74,7 @@ The initial standards direction is MLS (RFC 9420) rather than a new group protoc
 - multi-device membership semantics;
 - interoperability and downgrade behavior.
 
-The PQ MLS cipher-suite work is tracked as an evolving specification, not treated as a final RFC merely because a draft exists. No current MLS implementation is integrated by this repository.
+The PQ MLS cipher-suite work is tracked as an evolving specification, not treated as a final RFC merely because a draft exists. The experimental two-member client prototype integrates OpenMLS 0.10.0 with the classical MLS MTI ciphersuite. It does not enable the PQ ciphersuite draft feature, and it does not yet include durable state, delivery-service integration, membership policy, or independent interoperability evidence. The prototype is not a post-quantum messaging implementation or a production group stack.
 
 ## 7. Relay and offline-delivery plane
 
@@ -92,7 +92,7 @@ Push notifications should be opaque and avoid message content, contact names, or
 
 The current relay implementation is a bounded SQLite store-and-forward service. It uses separate administrator, writer, and reader bearer capabilities; bounded binary envelope sizes and queue quotas; message expiry; idempotency records; polling and acknowledgement; and administrator mailbox revocation. Its exact API contract is documented in [Relay Contract](RELAY.md).
 
-The relay accepts opaque bytes and does not decrypt or authenticate message contents. Its bearer capabilities are transport access controls, not user/device identities. The implementation is single-node and does not provide the selected end-to-end session protocol, forward secrecy, post-compromise security, or resistance to an actively malicious relay. A central relay is not automatically a single point for plaintext compromise, but it can remain a single point of availability and metadata concentration. Decentralized routing is not assumed to be a security improvement and is not part of the current design baseline.
+The relay accepts opaque bytes and does not decrypt or authenticate message contents. Its bearer capabilities are transport access controls, not user/device identities. The implementation is single-node and does not provide the selected end-to-end session protocol, forward secrecy, post-compromise security, or resistance to an actively malicious relay. A central relay is not automatically a single point for plaintext compromise, but it can remain a single point of availability and metadata concentration. The experimental MLS client is a separate process-side component and is not yet integrated with relay delivery. Decentralized routing is not assumed to be a security improvement and is not part of the current design baseline.
 
 ## 8. Attachments and file transfer
 

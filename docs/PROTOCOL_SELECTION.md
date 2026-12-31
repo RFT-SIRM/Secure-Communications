@@ -2,7 +2,7 @@
 
 **Record:** SC-ADR-001  
 **Date:** 2026-12-31  
-**Status:** Research decision; no end-to-end protocol implementation is approved by this record  
+**Status:** Research decision; no production end-to-end protocol implementation is approved by this record  
 **Scope:** One-to-one sessions, group messaging, and cryptographic implementation dependencies
 
 ## 1. Decision summary
@@ -14,9 +14,9 @@ The protocol research baselines are:
 - **One-to-one:** evaluate Signal PQXDH followed by the revision 4 Double Ratchet design, including its Triple Ratchet / Sparse Post-Quantum Ratchet path, as the leading protocol reference.
 - **Groups:** use MLS as standardized by RFC 9420, with RFC 9750 as the application-architecture reference. A post-quantum MLS suite is not selected until its specification, code points, implementation, and interoperability are stable.
 - **Identity:** keep account identity, user-controlled root identity, device credentials, contact verification, session keys, and group epoch secrets as separate protocol roles. No key hierarchy or identity-signature suite is approved yet.
-- **Implementation:** no candidate library is currently approved as a production dependency. The relay remains an opaque transport service and does not create, inspect, or derive session keys.
+- **Implementation:** no candidate library is approved as a production dependency. The relay remains an opaque transport service and does not create, inspect, or derive session keys.
 
-This is an explicit hold on runtime cryptography, not permission to improvise a replacement.
+This is an explicit hold on production protocol selection, not permission to improvise a replacement.
 
 ## 2. One-to-one protocol evaluation
 
@@ -73,7 +73,7 @@ Neither fact alone makes a library unsuitable; both are reasons to evaluate the 
 
 ### 3.3 Post-quantum MLS status
 
-As checked on 31 December 2026, the latest IETF work is draft-ietf-mls-pq-ciphersuites-09, published 23 December 2026. The Datatracker lists it as an Active Internet-Draft, submitted to the IESG with evaluation deferred; IANA actions remain listed. It is not a published RFC. Provisional code points or a library-specific experimental suite must not be presented as interoperable final MLS cipher suites.
+As checked on 31 December 2026, the latest IETF work is [draft-ietf-mls-pq-ciphersuites-09](https://datatracker.ietf.org/doc/draft-ietf-mls-pq-ciphersuites/), published 23 December 2026. The Datatracker lists it as an Active Internet-Draft, submitted to the IESG with evaluation deferred; IANA actions remain listed. It is not a published RFC. Provisional code points or a library-specific experimental suite must not be presented as interoperable final MLS cipher suites.
 
 References:
 
@@ -85,7 +85,7 @@ References:
 
 ### 3.4 Decision
 
-MLS is the group-protocol standards baseline. No runtime library or cipher suite is selected in this release. A production PQ group profile is blocked on stable standardization, assigned identifiers, implementation support, interoperation between independent stacks, and security review. A classical RFC 9420 suite may be evaluated for a separate explicitly classical test profile, but it must not be labelled post-quantum.
+MLS is the group-protocol standards baseline. No production runtime profile or PQ cipher suite is selected by this record. A production PQ group profile is blocked on stable standardization, assigned identifiers, implementation support, interoperation between independent stacks, and security review. A classical RFC 9420 suite may be evaluated for a separate explicitly classical test profile, but it must not be labelled post-quantum.
 
 ## 4. Identity and device-key boundary
 
@@ -121,7 +121,25 @@ The 0.2.0 artifact is limited to an experimental relay-transport release. It mus
 
 A later functional messaging alpha requires an approved implementation profile, device identity/key lifecycle, client-side session/group state, end-to-end interoperability tests, persistence/recovery tests, and an independent review of the integrated protocol. Production use requires a separate security review and deployment assessment.
 
-## 7. Revisit conditions
+## 7. Post-v0.2.0 MLS client experiment
+
+The untagged `main` branch contains an isolated Rust crate, `crates/sirm-mls-client`, using OpenMLS 0.10.0. It demonstrates an experimental two-member RFC 9420 group with the classical MTI ciphersuite `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`.
+
+This implementation is deliberately scoped as a client-integration experiment:
+
+- it does not enable OpenMLS's `draft-ietf-mls-pq-ciphersuites` feature;
+- it does not claim PQ confidentiality or PQ authentication;
+- it validates the incoming KeyPackage signature and protocol profile before use;
+- it checks credential labels against expected identity bytes supplied by the caller, but does not implement the Authentication Service or contact-verification ceremony;
+- it uses in-memory storage and has no persistent state, key backup, or recovery;
+- it does not implement the Delivery Service, offline KeyPackage publication, mailbox integration, or a complete proposal/commit authorization policy;
+- it is not part of the published `v0.2.0` tag or Zenodo archive.
+
+OpenMLS is MIT-licensed, so the pinned library is compatible with this repository's source-available distribution model. Version 0.10.0 includes upstream fixes for the October 2026 advisories GHSA-gc79-23g3-8g52, GHSA-p276-g3f3-wwgh, and GHSA-94v4-rg25-x625. This upstream remediation does not constitute an audit of this integration.
+
+This experiment does not approve MLS as a replacement for the one-to-one Signal/PQXDH protocol research baseline, nor does it satisfy the functional messaging alpha gate. The experiment's exact code and limitations are documented in [MLS Client Prototype](MLS_CLIENT_PROTOTYPE.md).
+
+## 8. Revisit conditions
 
 Revisit this record when one or more of the following becomes true:
 

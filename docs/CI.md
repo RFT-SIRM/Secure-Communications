@@ -2,13 +2,14 @@
 
 ## Purpose
 
-CI validates both the repository baseline and the experimental relay implementation on the current main branch. It does not claim that a complete end-to-end messenger or session protocol exists.
+CI validates the repository baseline, experimental relay, and untagged client-side MLS prototype. Passing checks establish only the behavior exercised by those workflows; they do not establish that a complete end-to-end messaging product or production security boundary exists.
 
 ## GitHub Actions workflow
 
 Workflow: [Repository CI](../.github/workflows/ci.yml)  
 Security analysis: [CodeQL](../.github/workflows/codeql.yml)  
-Release distributions: [Release assets](../.github/workflows/release-assets.yml)
+Release distributions: [Release assets](../.github/workflows/release-assets.yml)  
+Experimental MLS client: [MLS client prototype](../.github/workflows/mls-client.yml)
 
 Triggers:
 - pushes to main;
@@ -33,6 +34,10 @@ The repository validation workflow runs on Ubuntu with Python 3.11, 3.12, 3.13, 
 
 The repository tests also validate README badges and SVG files, local documentation links, CITATION and Zenodo metadata, BUSL-1.1 parameters, Dependabot, CI permissions, action pinning, release-asset automation, and secret/local-data ignore rules.
 
+## Rust MLS client validation
+
+The workflow at [mls-client.yml](../.github/workflows/mls-client.yml) uses the toolchain pinned in `rust-toolchain.toml` and runs formatting, Clippy, and crate tests on Ubuntu, Windows, and macOS. Tests exercise two-member message exchange, KeyPackage signature validation, expected credential-label checks, Welcome sender validation, replay rejection, tampered-message handling, and application/wire size limits. This is a prototype-level regression suite, not a protocol conformance suite or security audit.
+
 ## Release distribution workflow
 
 When a GitHub Release is published, the release-assets workflow checks out the exact release tag and verifies that the tag version matches `pyproject.toml`. It reruns the test suite, builds one source distribution and one wheel, verifies required source-archive contents, computes `SHA256SUMS`, and attaches the two distributions and checksum file to the GitHub Release. Its write permission is limited to the release job; the workflow does not overwrite existing assets.
@@ -40,7 +45,11 @@ When a GitHub Release is published, the release-assets workflow checks out the e
 ## What CI does not prove
 
 A passing unit/build run or a clean CodeQL result does not establish:
-- end-to-end encryption or a secure session protocol;
+- that the MLS prototype is a complete client application or a production-ready E2EE system;
+- a verified binding between a BasicCredential label and a real-world person/device;
+- persistence integrity, secure key deletion, backup, or recovery;
+- relay delivery-service interoperability or a complete membership-control state machine;
+- post-quantum operation or interoperation with a final PQ MLS standard;
 - cryptographic correctness, forward secrecy, or post-compromise security;
 - protocol conformance or interoperability;
 - formal verification of implementation code;
@@ -48,7 +57,7 @@ A passing unit/build run or a clean CodeQL result does not establish:
 - an independent security audit or complete coverage of all vulnerability classes;
 - safe public deployment or production readiness.
 
-The relay is a single-node transport prototype. Independent security review and the protocol-selection and client-implementation gates remain outstanding.
+The relay is a single-node transport prototype. The MLS client remains an experimental two-member implementation with ephemeral storage and no integrated Delivery Service. Independent security review and interoperability testing remain outstanding.
 
 ## Release rule
 

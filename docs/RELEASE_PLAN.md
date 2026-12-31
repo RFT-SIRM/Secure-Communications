@@ -24,7 +24,7 @@ The CodeQL workflow result is not equivalent to an empty alert inventory. High- 
 
 ## Current main branch
 
-The `v0.2.0` tag identifies the exact published source snapshot. The current `main` branch may contain post-release maintenance and documentation synchronization that are not part of the archived v0.2.0 record. Never move or rewrite a published version tag to include later maintenance. A future release must receive its own version, tag, GitHub Release, and Zenodo version DOI.
+The `v0.2.0` tag identifies the exact published source snapshot. The current `main` branch may contain post-release maintenance and untagged research increments, including the experimental MLS client prototype. Those changes are not part of the archived v0.2.0 record and must not be presented as if they were included in that release. Never move or rewrite a published version tag to include later maintenance. A future release must receive its own version, tag, GitHub Release, and Zenodo version DOI.
 
 ## Release scope: v0.2.0 transport prototype
 

@@ -23,6 +23,7 @@
 **Latest published release:** [`v0.2.0`](https://github.com/RFT-SIRM/Secure-Communications/releases/tag/v0.2.0) · 31 December 2026 · [Zenodo DOI 10.5281/zenodo.25837363](https://doi.org/10.5281/zenodo.25837363)  
 **Previous baseline:** [`v0.1.0`](https://github.com/RFT-SIRM/Secure-Communications/releases/tag/v0.1.0) · [Zenodo DOI 10.5281/zenodo.25832337](https://doi.org/10.5281/zenodo.25832337)  
 **CI:** [Repository checks](https://github.com/RFT-SIRM/Secure-Communications/actions/workflows/ci.yml) — Ubuntu/Python 3.11–3.15, macOS/Windows/Python 3.15 · [CodeQL security analysis](https://github.com/RFT-SIRM/Secure-Communications/actions/workflows/codeql.yml)  
+**Experimental client:** [Two-member MLS prototype](docs/MLS_CLIENT_PROTOTYPE.md) · current `main` only, not part of published `v0.2.0`  
 **License:** [BUSL-1.1](LICENSE) — source-available, not an Open Source license  
 **Author:** Evgeny Zaprudnov · [ORCID 0009-0007-8052-390X](https://orcid.org/0009-0007-8052-390X) · RFT-SIRM
 
@@ -63,11 +64,17 @@ Protocol implementation research and dependency gates are recorded in [Protocol 
 
 ## Current relay implementation
 
-The published `v0.2.0` release adds an experimental, single-node relay for opaque binary envelopes. Its exact source snapshot is archived under [Zenodo DOI 10.5281/zenodo.25837363](https://doi.org/10.5281/zenodo.25837363), separate from the earlier `v0.1.0` architecture baseline. The `v0.2.0` tag is the reference for reproducing and citing that release. The current `main` branch may contain post-release maintenance that is not part of the archived tag.
+The published `v0.2.0` release adds an experimental, single-node relay for opaque binary envelopes. Its exact source snapshot is archived under [Zenodo DOI 10.5281/zenodo.25837363](https://doi.org/10.5281/zenodo.25837363), separate from the earlier `v0.1.0` architecture baseline. The `v0.2.0` tag is the reference for reproducing and citing that release. The current `main` branch may contain post-release maintenance and research increments that are not part of the archived tag.
 
-The implementation provides bounded SQLite storage, separate administrator/writer/reader bearer capabilities, message TTL, queue quotas, idempotent submission, polling, acknowledgement, and administrative mailbox revocation. The relay stores the binary envelope without parsing or decrypting it. The API contract and limits are recorded in [docs/RELAY.md](docs/RELAY.md); [docs/OPERATIONS.md](docs/OPERATIONS.md) explains local setup, mailbox lifecycle, request examples, storage permissions, and deployment boundaries.
+The relay provides bounded SQLite storage, separate administrator/writer/reader bearer capabilities, message TTL, queue quotas, idempotent submission, polling, acknowledgement, and administrative mailbox revocation. It stores binary envelopes without parsing or decrypting them. The API contract and limits are recorded in [docs/RELAY.md](docs/RELAY.md); [docs/OPERATIONS.md](docs/OPERATIONS.md) explains local setup, mailbox lifecycle, request examples, storage permissions, and deployment boundaries.
 
-This is the transport foundation only. It does not implement end-to-end session encryption, key exchange, sender/device identity, a ratchet, forward secrecy, post-compromise security, MLS, or real-time media. ARITHION, SIRM-Core, SIRM-Security, and SIRM-Studio are deliberately not forced into the relay as substitutes for those missing protocol components.
+The relay remains transport infrastructure only. It does not itself implement end-to-end session encryption, key exchange, sender/device identity, a ratchet, forward secrecy, post-compromise security, MLS group state, or real-time media.
+
+## Experimental client-side MLS prototype
+
+The current `main` branch contains a separate Rust crate, [`sirm-mls-client`](crates/sirm-mls-client), that demonstrates a two-member client-side MLS group using OpenMLS 0.10.0 and the classical RFC 9420 MTI ciphersuite. The prototype validates signed KeyPackages, checks credential labels and the selected ciphersuite against expected values supplied by the calling application, processes Welcome messages, and exchanges authenticated private application payloads.
+
+This is an experimental implementation slice, not a released feature. It is not post-quantum, does not replace the one-to-one Signal/PQXDH protocol evaluation, and does not provide a complete Authentication Service, persistent key store, offline Delivery Service, membership lifecycle, or production-ready client. Its exact scope and reproduction steps are in [MLS Client Prototype](docs/MLS_CLIENT_PROTOTYPE.md). It is not part of the published `v0.2.0` tag or Zenodo archive.
 
 ## Security boundaries
 
@@ -82,19 +89,19 @@ The current implementation status and excluded guarantees are recorded in [Threa
 
 ## Development status
 
-**Published baseline:** `v0.1.0` remains the archived architecture and protocol foundation. **Latest published release:** `v0.2.0` packages the experimental relay transport and is archived on Zenodo under DOI [10.5281/zenodo.25837363](https://doi.org/10.5281/zenodo.25837363).
+**Published baseline:** `v0.1.0` remains the archived architecture and protocol foundation. **Latest published release:** `v0.2.0` packages the experimental relay transport and is archived on Zenodo under DOI [10.5281/zenodo.25837363](https://doi.org/10.5281/zenodo.25837363). Subsequent work on `main`, including the MLS prototype, is untagged research development and is not included in that record.
 
 Next gates:
 
-1. Review the relay contract, deployment boundary, storage limits, and operational procedures.
-2. Resolve the implementation and licensing gates in [Protocol Selection](docs/PROTOCOL_SELECTION.md), then select the concrete one-to-one session and identity components.
-3. Formalize critical protocol state transitions and invariants.
-4. Implement a minimal, testable 1:1 text-message vertical slice using the selected protocol.
-5. Add multi-device and group messaging only after the 1:1 protocol is independently reviewed.
-6. Add files and real-time media as separate protocol surfaces.
-7. Complete security testing and independent review before any production-readiness claim.
+1. Complete the authenticated identity and device-enrolment model, including out-of-band contact verification.
+2. Build an integrity-protected persistent client store with key-deletion, backup, and recovery semantics.
+3. Integrate the client protocol with a Delivery Service for KeyPackages, Welcome, Commit, and application envelopes.
+4. Complete proposal/commit policy, membership change, multi-device, expiry, replay, and offline synchronization flows.
+5. Finalize the one-to-one protocol decision separately; the two-member MLS experiment does not decide the Signal/PQXDH evaluation.
+6. Add independent interoperability tests and an independent review of the integrated client, storage, and relay.
+7. Add files and real-time media as separate protocol surfaces only after their security profiles are selected.
 
-See [CI and repository checks](docs/CI.md) for the automated validation scope and [Release Plan](docs/RELEASE_PLAN.md) for release gates. The 0.2.0 release is transport-only; it is not the functional end-to-end messaging alpha.
+See [CI and repository checks](docs/CI.md) for automated validation and [Release Plan](docs/RELEASE_PLAN.md) for release gates. The 0.2.0 release remains transport-only; the current main-branch client experiment is not a functional messaging alpha.
 
 ## Citation and archival record
 

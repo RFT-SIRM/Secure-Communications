@@ -14,7 +14,7 @@
 | Public status | Public repository |
 | Version | 0.2.0 (published release; 2026-12-31) |
 | Current stage | Experimental single-node relay transport (published v0.2.0) |
-| Maturity | Experimental transport prototype; cross-platform CI and CodeQL passed |
+| Maturity | Experimental relay plus two-member MLS prototype; no independent integration audit |
 | Initial documentation baseline | 31 December 2026 |
 | License | BUSL-1.1; see the complete LICENSE file |
 | Zenodo version DOI (v0.1.0) | https://doi.org/10.5281/zenodo.25832337 |

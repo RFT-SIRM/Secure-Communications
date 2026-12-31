@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/sirm-mls-client"]
+resolver = "2"

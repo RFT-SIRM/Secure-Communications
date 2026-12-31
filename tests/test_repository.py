@@ -208,6 +208,8 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("package-ecosystem: github-actions", config)
         self.assertIn("target-branch: main", config)
         self.assertIn("interval: weekly", config)
+        self.assertIn("package-ecosystem: cargo", config)
+        self.assertIn("target-branch: main", config)
 
     def test_sensitive_local_data_is_ignored(self) -> None:
         ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
@@ -243,6 +245,69 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("python -m unittest discover", workflow)
         self.assertIn("python -m build", workflow)
         self.assertIn("smoke-test the built wheel", workflow.lower())
+
+    def test_experimental_mls_client_is_pinned_classical_and_bounded(self) -> None:
+        workspace = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
+        package = tomllib.loads(
+            (ROOT / "crates" / "sirm-mls-client" / "Cargo.toml").read_text(encoding="utf-8")
+        )
+        toolchain = tomllib.loads((ROOT / "rust-toolchain.toml").read_text(encoding="utf-8"))
+        source = (ROOT / "crates" / "sirm-mls-client" / "src" / "lib.rs").read_text(encoding="utf-8")
+        tests = (ROOT / "crates" / "sirm-mls-client" / "tests" / "two_party.rs").read_text(encoding="utf-8")
+        docs = (ROOT / "docs" / "MLS_CLIENT_PROTOTYPE.md").read_text(encoding="utf-8").lower()
+        workflow = (ROOT / ".github" / "workflows" / "mls-client.yml").read_text(encoding="utf-8")
+        manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8")
+        readme = README.read_text(encoding="utf-8")
+
+        self.assertIn("crates/sirm-mls-client", workspace["workspace"]["members"])
+        self.assertEqual(package["package"]["rust-version"], "1.94.0")
+        self.assertEqual(package["package"]["license"], "BUSL-1.1")
+        self.assertEqual(package["dependencies"]["openmls"]["version"], "=0.10.0")
+        self.assertEqual(package["dependencies"]["openmls_basic_credential"]["version"], "=0.7.0")
+        self.assertEqual(package["dependencies"]["openmls_rust_crypto"]["version"], "=0.7.0")
+        self.assertEqual(package["dependencies"]["openmls_traits"]["version"], "=0.7.0")
+        self.assertEqual(toolchain["toolchain"]["channel"], "1.94.0")
+        self.assertIn("rustfmt", toolchain["toolchain"]["components"])
+        self.assertIn("clippy", toolchain["toolchain"]["components"])
+        self.assertNotIn("draft-ietf-mls-pq-ciphersuites", str(package))
+        for marker in (
+            "MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519",
+            "KeyPackageIn::tls_deserialize_exact",
+            "ProtocolVersion::Mls10",
+            "welcome.ciphersuite()",
+            "welcome_sender()",
+            "ProtocolMessage::PrivateMessage",
+            "MAX_MLS_MESSAGE_BYTES",
+            "MAX_APPLICATION_MESSAGE_BYTES",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, source)
+        for marker in (
+            "two_members_exchange_authenticated_application_messages",
+            "replayed_application_message_is_rejected",
+            "tampered_key_package",
+            "message_and_identity_bounds_are_enforced",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, tests)
+        for marker in ("not post-quantum", "in-memory storage", "authentication service", "delivery service"):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, docs)
+        for operating_system in ("ubuntu-latest", "windows-latest", "macos-26"):
+            with self.subTest(operating_system=operating_system):
+                self.assertIn(operating_system, workflow)
+        for command in (
+            "cargo fmt --all -- --check",
+            "cargo clippy --workspace --all-targets",
+            "cargo test --workspace --all-targets",
+        ):
+            with self.subTest(command=command):
+                self.assertIn(command, workflow)
+        self.assertIn("recursive-include crates *.toml *.rs", manifest)
+        self.assertIn("include Cargo.toml", manifest)
+        self.assertIn("include rust-toolchain.toml", manifest)
+        self.assertIn("include .github/workflows/mls-client.yml", manifest)
+        self.assertIn("MLS Client Prototype", readme)
 
     def test_protocol_selection_record_does_not_claim_an_implemented_session(self) -> None:
         decision = (ROOT / "docs" / "PROTOCOL_SELECTION.md").read_text(encoding="utf-8").lower()

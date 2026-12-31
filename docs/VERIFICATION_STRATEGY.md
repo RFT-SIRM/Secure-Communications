@@ -2,7 +2,7 @@
 
 ## Status
 
-The end-to-end protocol verification strategy remains prospective; no protocol state model or implementation-refinement proof has been added. The current relay source has finite unit and HTTP regression tests, but those tests are not a formal proof or independent security review.
+The end-to-end protocol verification strategy remains prospective; no protocol state model or implementation-refinement proof has been added. The relay has finite unit and HTTP regression tests, and the untagged main branch contains an experimental two-member MLS client with application-level regression tests. Neither test suite is a formal proof, protocol conformance suite, or independent security review.
 
 ## 1. What formal verification can establish
 
@@ -53,6 +53,10 @@ Every verification result should record:
 
 The experimental relay test suite covers capability separation, private database-file permissions, bounded queues and idempotency records, TTL cleanup, transactional monotonic sequence allocation under concurrent submissions, mailbox revocation, strict HTTP input handling, and opaque send/poll/ack behavior. These are regression checks for the implemented code paths; they do not prove security against all inputs or deployment environments.
 
-## 8. Security testing beyond proofs
+## 8. Experimental MLS client test scope
+
+The experimental MLS client tests exercise a two-member RFC 9420 flow, signature-validated KeyPackage input, credential-label matching for the peer and Welcome sender, application-message authentication in both directions, malformed and oversized input, tampering, and replay rejection. These tests run against the pinned OpenMLS release; they do not establish interoperability with an independent MLS implementation, identity-service correctness, persistent-storage safety, PQ support, or production readiness.
+
+## 9. Security testing beyond proofs
 
 The release process must include adversarial parser tests, fuzzing, state-machine testing, replay and reordering scenarios, key lifecycle tests, dependency review, build provenance, and independent cryptographic review. Passing tests is evidence about tested cases, not a mathematical proof of overall security.

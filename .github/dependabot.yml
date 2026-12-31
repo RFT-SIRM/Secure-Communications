@@ -12,3 +12,15 @@ updates:
       github-actions:
         patterns:
           - "*"
+  - package-ecosystem: cargo
+    directory: /
+    target-branch: main
+    schedule:
+      interval: weekly
+      day: wednesday
+      time: "07:00"
+      timezone: Europe/Warsaw
+    groups:
+      rust-crates:
+        patterns:
+          - "*"
