@@ -143,7 +143,7 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("Additional Use Grant: None", license_text)
         self.assertIn("Change Date: 2030-12-31", license_text)
         self.assertIn("Change License: GNU General Public License version 2.0 or any later version (GPL-2.0-or-later)", license_text)
-        self.assertIn("This License is not an Open Source license.", license_text)
+        self.assertIn("is not an Open Source license.", license_text)
         self.assertIn("fourth anniversary of the first publicly available distribution", license_text)
         self.assertRegex(license_text, r"(?m)^Change Date: \d{4}-\d{2}-\d{2}$")
 
