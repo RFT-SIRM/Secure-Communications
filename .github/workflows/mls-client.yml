@@ -34,36 +34,53 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - ubuntu-latest
-          - windows-latest
-          - macos-26
+        include:
+          - os: ubuntu-latest
+            shell: bash
+          - os: windows-latest
+            shell: pwsh
+          - os: macos-26
+            shell: bash
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Set up Strawberry Perl for SQLCipher OpenSSL build
+        if: matrix.os == 'windows-latest'
+        uses: shogo82148/actions-setup-perl@b61fd6db748050f91bedd4d72ad5e404b5177cc0 # v1.44.1
+        with:
+          perl-version: "5.40"
+          distribution: strawberry
+
+      - name: Verify Perl module required by OpenSSL
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          Get-Command perl | Format-List Source
+          perl -MLocale::Maketext::Simple -e "print qq(Locale::Maketext::Simple is available\n)"
+
       - name: Verify Rust toolchain
-        shell: bash
+        shell: ${{ matrix.shell }}
         run: |
           rustc --version
           cargo --version
 
       - name: Check formatting
-        shell: bash
+        shell: ${{ matrix.shell }}
         run: cargo fmt --all -- --check
 
       - name: Run Clippy
-        shell: bash
+        shell: ${{ matrix.shell }}
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Run MLS client tests
-        shell: bash
+        shell: ${{ matrix.shell }}
         run: cargo test --workspace --all-targets
 
       - name: Run two-member MLS example
-        shell: bash
+        shell: ${{ matrix.shell }}
         run: cargo run --package sirm-mls-client --example two_party
 
       - name: Set up Python for local relay integration
@@ -74,12 +91,12 @@ jobs:
 
       - name: Install local relay package
         if: matrix.os == 'ubuntu-latest'
-        shell: bash
+        shell: ${{ matrix.shell }}
         run: python -m pip install .
 
       - name: Run relay-backed MLS exchange
         if: matrix.os == 'ubuntu-latest'
-        shell: bash
+        shell: ${{ matrix.shell }}
         run: |
           export SIRM_RELAY_ADMIN_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
           echo "::add-mask::$SIRM_RELAY_ADMIN_TOKEN"
