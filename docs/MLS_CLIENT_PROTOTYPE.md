@@ -65,6 +65,9 @@ With Rust 1.94.0 installed:
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets -- -D warnings
     cargo test --workspace --all-targets
+    cargo run --package sirm-mls-client --example two_party
+
+The runnable example creates two independent in-memory clients, exchanges a Welcome, and prints one decrypted application message in each direction. It runs locally in one process; it does not exercise a network or relay connection.
 
 The root `rust-toolchain.toml` pins the documented minimum toolchain. The workflow at `../.github/workflows/mls-client.yml` runs the same checks on the supported CI operating systems.
 

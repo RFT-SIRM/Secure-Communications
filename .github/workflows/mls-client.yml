@@ -61,3 +61,7 @@ jobs:
       - name: Run MLS client tests
         shell: bash
         run: cargo test --workspace --all-targets
+
+      - name: Run two-member MLS example
+        shell: bash
+        run: cargo run --package sirm-mls-client --example two_party

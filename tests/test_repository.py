@@ -254,6 +254,7 @@ class RepositoryStructureTests(unittest.TestCase):
         toolchain = tomllib.loads((ROOT / "rust-toolchain.toml").read_text(encoding="utf-8"))
         source = (ROOT / "crates" / "sirm-mls-client" / "src" / "lib.rs").read_text(encoding="utf-8")
         tests = (ROOT / "crates" / "sirm-mls-client" / "tests" / "two_party.rs").read_text(encoding="utf-8")
+        example = (ROOT / "crates" / "sirm-mls-client" / "examples" / "two_party.rs").read_text(encoding="utf-8")
         docs = (ROOT / "docs" / "MLS_CLIENT_PROTOTYPE.md").read_text(encoding="utf-8").lower()
         workflow = (ROOT / ".github" / "workflows" / "mls-client.yml").read_text(encoding="utf-8")
         manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8")
@@ -307,6 +308,11 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("include Cargo.toml", manifest)
         self.assertIn("include rust-toolchain.toml", manifest)
         self.assertIn("include .github/workflows/mls-client.yml", manifest)
+        self.assertIn("cargo run --package sirm-mls-client --example two_party", workflow)
+        self.assertIn("MlsClient::new", example)
+        self.assertIn("Hello from Alice", example)
+        self.assertIn("Hello from Bob", example)
+        self.assertIn("cargo run --package sirm-mls-client --example two_party", docs)
         self.assertIn("MLS Client Prototype", readme)
 
     def test_protocol_selection_record_does_not_claim_an_implemented_session(self) -> None:
