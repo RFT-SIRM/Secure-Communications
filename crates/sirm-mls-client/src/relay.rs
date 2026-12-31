@@ -229,7 +229,7 @@ impl RelayClient {
             None => false,
         };
         let secure = parsed.scheme() == "https";
-        if !secure && !(parsed.scheme() == "http" && loopback) {
+        if !(secure || (parsed.scheme() == "http" && loopback)) {
             return Err(RelayClientError::new(
                 "relay URL must use HTTPS; HTTP is allowed only for loopback",
             ));
