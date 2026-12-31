@@ -12,10 +12,10 @@
 </p>
 
 <p align="center">
-  <a href="docs/PROTOCOL_REQUIREMENTS.md#group-messaging"><img src="docs/badges/group-messaging.svg" width="151" height="31" alt="Group messaging: MLS integration under evaluation"></a>&nbsp;&nbsp;
-  <a href="docs/ARCHITECTURE.md#real-time-media"><img src="docs/badges/realtime-media.svg" width="151" height="31" alt="Real-time media: WebRTC and SFrame design"></a>&nbsp;&nbsp;
+  <a href="docs/PROTOCOL_REQUIREMENTS.md"><img src="docs/badges/group-messaging.svg" width="151" height="31" alt="Group messaging: MLS integration under evaluation"></a>&nbsp;&nbsp;
+  <a href="docs/ARCHITECTURE.md"><img src="docs/badges/realtime-media.svg" width="151" height="31" alt="Real-time media: WebRTC and SFrame design"></a>&nbsp;&nbsp;
   <a href="docs/VERIFICATION_STRATEGY.md"><img src="docs/badges/formal-methods.svg" width="151" height="31" alt="Lean 4 formal protocol model planned"></a>&nbsp;&nbsp;
-  <a href="docs/ARCHITECTURE.md#rft-sirm-evidence-layer"><img src="docs/badges/rft-sirm-stack.svg" width="151" height="31" alt="RFT-SIRM stack integration points"></a>&nbsp;&nbsp;
+  <a href="docs/ARCHITECTURE.md"><img src="docs/badges/rft-sirm-stack.svg" width="151" height="31" alt="RFT-SIRM stack integration points"></a>&nbsp;&nbsp;
   <a href="LICENSE"><img src="docs/badges/license.svg" width="151" height="31" alt="BUSL 1.1 source available license"></a>
 </p>
 
