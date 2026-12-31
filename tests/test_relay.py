@@ -278,26 +278,32 @@ class RelayHTTPTests(unittest.TestCase):
         box = self.create_mailbox()
         old_idle = relay_server.MAX_BODY_IDLE_SECONDS
         old_duration = relay_server.MAX_BODY_DURATION_SECONDS
-        relay_server.MAX_BODY_IDLE_SECONDS = 0.2
+        # Keep the idle timeout longer than the absolute receive deadline so
+        # this test isolates the total-duration guard on every hosted runner.
+        relay_server.MAX_BODY_IDLE_SECONDS = 1.0
         relay_server.MAX_BODY_DURATION_SECONDS = 0.45
         try:
             path = f"/v1/mailboxes/{box['mailbox_id']}/messages"
             with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=3) as sock:
                 sock.settimeout(2)
                 request = (
-                    f"POST {path} HTTP/1.1\r\n"
-                    "Host: localhost\r\n"
-                    f"Authorization: Bearer {box['writer_token']}\r\n"
-                    "Content-Type: application/octet-stream\r\n"
-                    f"Idempotency-Key: {'ab' * 16}\r\n"
-                    "Content-Length: 100\r\n"
-                    "Connection: close\r\n\r\n"
+                    f"POST {path} HTTP/1.1\\r\\n"
+                    "Host: localhost\\r\\n"
+                    f"Authorization: Bearer {box['writer_token']}\\r\\n"
+                    "Content-Type: application/octet-stream\\r\\n"
+                    f"Idempotency-Key: {'ab' * 16}\\r\\n"
+                    "Content-Length: 100\\r\\n"
+                    "Connection: close\\r\\n\\r\\n"
                 ).encode("ascii")
                 sock.sendall(request + b"a")
-                time.sleep(0.15)
-                sock.sendall(b"b")
-                time.sleep(0.15)
-                sock.sendall(b"c")
+                started = time.monotonic()
+                while time.monotonic() - started < 0.7:
+                    time.sleep(0.08)
+                    try:
+                        sock.sendall(b"x")
+                    except OSError:
+                        # The server may close immediately after its deadline.
+                        break
                 response = bytearray()
                 while True:
                     try:
