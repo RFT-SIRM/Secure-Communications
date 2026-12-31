@@ -347,7 +347,12 @@ where
         validate_wire_size(welcome_bytes)?;
         validate_identity_label(expected_inviter_identity)?;
 
-        let group = self.with_storage_transaction(|| {
+        // OpenMLS consumes the one-time KeyPackage private material while
+        // staging a Welcome, even if the application later rejects the sender
+        // identity or declines to join. Commit that consumption independently
+        // so an identity mismatch cannot roll it back and make the KeyPackage
+        // reusable.
+        let staged = self.with_storage_transaction(|| {
             let welcome_message =
                 MlsMessageIn::tls_deserialize_exact(welcome_bytes).map_err(MlsClientError::new)?;
             let welcome = match welcome_message.extract() {
@@ -362,18 +367,24 @@ where
             let config = MlsGroupJoinConfig::builder()
                 .use_ratchet_tree_extension(true)
                 .build();
-            let staged = StagedWelcome::new_from_welcome(&self.provider, &config, welcome, None)
-                .map_err(MlsClientError::new)?;
-            let inviter_identity = staged
-                .welcome_sender()
-                .map_err(MlsClientError::new)?
-                .credential()
-                .serialized_content();
-            if inviter_identity != expected_inviter_identity {
-                return Err(MlsClientError::new(
-                    "Welcome sender identity does not match the trusted expected inviter",
-                ));
-            }
+            StagedWelcome::new_from_welcome(&self.provider, &config, welcome, None)
+                .map_err(MlsClientError::new)
+        })?;
+
+        let inviter_identity = staged
+            .welcome_sender()
+            .map_err(MlsClientError::new)?
+            .credential()
+            .serialized_content();
+        if inviter_identity != expected_inviter_identity {
+            return Err(MlsClientError::new(
+                "Welcome sender identity does not match the trusted expected inviter",
+            ));
+        }
+
+        // Importing the group is a separate transaction. If it fails, the
+        // already-consumed one-time KeyPackage remains consumed.
+        let group = self.with_storage_transaction(|| {
             let group = staged
                 .into_group(&self.provider)
                 .map_err(MlsClientError::new)?;

@@ -121,6 +121,31 @@ fn persistent_profiles_resume_group_state_and_ratchets_after_restart() {
 }
 
 #[test]
+fn rejected_welcome_consumes_one_time_key_package() {
+    let alice_directory = TestDirectory::new();
+    let bob_directory = TestDirectory::new();
+
+    let mut alice = PersistentMlsClient::open(alice_directory.path(), b"alice-device-1")
+        .expect("create Alice profile");
+    let mut bob = PersistentMlsClient::open(bob_directory.path(), b"bob-device-1")
+        .expect("create Bob profile");
+
+    let bob_key_package = bob.create_key_package().expect("create Bob KeyPackage");
+    let invitation = alice
+        .create_group_and_invite(&bob_key_package, b"bob-device-1")
+        .expect("create group and invite Bob");
+
+    assert!(
+        bob.join_group(&invitation.welcome, b"unexpected-inviter").is_err(),
+        "the wrong expected inviter must be rejected"
+    );
+    assert!(
+        bob.join_group(&invitation.welcome, b"alice-device-1").is_err(),
+        "the KeyPackage consumed while staging a rejected Welcome must not be reusable"
+    );
+}
+
+#[test]
 fn persistent_profile_rejects_identity_substitution() {
     let directory = TestDirectory::new();
     let client = PersistentMlsClient::open(directory.path(), b"alice-device-1")
