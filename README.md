@@ -90,7 +90,7 @@ See [CI and repository checks](docs/CI.md) for the automated validation scope.
 
 ## Citation and archival record
 
-Citation metadata is maintained in [CITATION.cff](CITATION.cff) and [.zenodo.json](.zenodo.json). A Zenodo DOI will be added here only after a versioned GitHub Release has been successfully archived and published. DOI assignment records a version for citation; it does not certify security, originality, or legal ownership.
+Citation metadata is maintained in [CITATION.cff](CITATION.cff) and [.zenodo.json](.zenodo.json). The v0.1.0 source snapshot is archived on Zenodo under the [version DOI 10.5281/zenodo.25832337](https://doi.org/10.5281/zenodo.25832337). The [Concept DOI 10.5281/zenodo.25832336](https://doi.org/10.5281/zenodo.25832336) identifies the project across versions. Use the version DOI when citing this exact release. DOI assignment identifies an archived record; it does not certify security, originality, or legal ownership.
 
 ## Security reporting
 

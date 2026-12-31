@@ -17,7 +17,8 @@
 | Maturity | Versioned project foundation |
 | Initial documentation baseline | 31 December 2026 |
 | License | BUSL-1.1; see the complete LICENSE file |
-| Zenodo DOI | Not yet assigned |
+| Zenodo version DOI (v0.1.0) | https://doi.org/10.5281/zenodo.25832337 |
+| Zenodo concept DOI | https://doi.org/10.5281/zenodo.25832336 |
 
 ## Purpose
 
@@ -63,4 +64,4 @@ Original project material is attributed to Evgeny Zaprudnov, with RFT-SIRM as th
 
 ## Versioning and archival
 
-Each published software or documentation baseline will use an immutable Git tag and a GitHub Release. The exact release artifact will then be archived through Zenodo. The version-specific DOI and the concept DOI will be added to this passport after Zenodo confirms publication.
+Each release is identified by its versioned Git tag and GitHub Release, then archived through Zenodo. The v0.1.0 source snapshot is archived under the [version DOI](https://doi.org/10.5281/zenodo.25832337); the [Concept DOI](https://doi.org/10.5281/zenodo.25832336) identifies the project across versions.
