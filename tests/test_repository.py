@@ -110,10 +110,11 @@ class RepositoryStructureTests(unittest.TestCase):
             "cff-version: 1.2.0",
             'title: "RFT-SIRM Secure Communications"',
             "type: software",
-            'version: "0.1.0"',
+            'version: "0.2.0"',
             'date-released: "2026-12-31"',
             "family-names: Zaprudnov",
             "given-names: Evgeny",
+            "email: evgeniyzaprudnov@gmail.com",
             "affiliation: RFT-SIRM",
             'orcid: "https://orcid.org/0009-0007-8052-390X"',
             "license: BUSL-1.1",
@@ -129,8 +130,9 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertEqual(metadata.get("upload_type"), "software")
         self.assertEqual(metadata.get("access_right"), "open")
         self.assertEqual(metadata.get("license"), "BUSL-1.1")
-        self.assertEqual(metadata.get("version"), "0.1.0")
-        self.assertTrue(metadata.get("description"))
+        self.assertEqual(metadata.get("version"), "0.2.0")
+        self.assertIn("single-node", metadata.get("description", "").lower())
+        self.assertIn("not a functional end-to-end messenger", metadata.get("description", "").lower())
 
         creators = metadata.get("creators")
         self.assertIsInstance(creators, list)
@@ -139,11 +141,20 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertEqual(creators[0].get("affiliation"), "RFT-SIRM")
         self.assertEqual(creators[0].get("orcid"), "0009-0007-8052-390X")
 
-    def test_release_changelog_matches_project_version(self) -> None:
+    def test_release_metadata_and_changelog_match_project_version(self) -> None:
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        version = project["project"]["version"]
+        citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+        metadata = json.loads((ROOT / ".zenodo.json").read_text(encoding="utf-8"))
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         passport = (ROOT / "docs" / "PROJECT_PASSPORT.md").read_text(encoding="utf-8")
+        self.assertEqual(version, "0.2.0")
+        self.assertIn(f'version: "{version}"', citation)
+        self.assertEqual(metadata.get("version"), version)
+        self.assertIn(f"## [{version}] - 2026-12-31", changelog)
+        self.assertIn("| Version | 0.2.0 (release candidate) |", passport)
+        self.assertIn("Zenodo version DOI (v0.2.0) | Pending publication", passport)
         self.assertIn("## [0.1.0] - 2026-12-31", changelog)
-        self.assertIn("| Version | 0.1.0 |", passport)
 
     def test_busl_parameters_are_complete_and_well_formed(self) -> None:
         license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
@@ -185,16 +196,18 @@ class RepositoryStructureTests(unittest.TestCase):
             with self.subTest(entry=entry):
                 self.assertIn(entry, ignore)
 
-    def test_unreleased_relay_package_is_separate_from_v010_archive(self) -> None:
+    def test_v020_release_candidate_is_transport_only_and_separate_from_v010_archive(self) -> None:
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertEqual(project["project"]["name"], "sirm-secure-communications")
-        self.assertEqual(project["project"]["version"], "0.2.0.dev0")
+        self.assertEqual(project["project"]["version"], "0.2.0")
         self.assertEqual(project["project"].get("dependencies", []), [])
         self.assertTrue((ROOT / "src" / "sirm_relay" / "server.py").is_file())
         self.assertTrue((ROOT / "src" / "sirm_relay" / "store.py").is_file())
         relay_doc = (ROOT / "docs" / "RELAY.md").read_text(encoding="utf-8").lower()
         operations = (ROOT / "docs" / "OPERATIONS.md").read_text(encoding="utf-8").lower()
         self.assertIn("forward secrecy", relay_doc)
+        self.assertIn("`v0.2.0` release candidate", relay_doc)
+        self.assertIn("30 seconds", relay_doc)
         self.assertIn("sirm-relay serve", operations)
         self.assertIn("sirm_relay_admin_token", operations)
         self.assertIn("sqlite-consistent backup", operations)
@@ -202,6 +215,8 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("bearer secret", relay_doc)
         readme = README.read_text(encoding="utf-8").lower()
         self.assertIn("not included in the v0.1.0 zenodo record", readme)
+        self.assertIn("`v0.2.0`", readme)
+        self.assertIn("release candidate", readme)
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("sirm-relay --help", workflow)
         self.assertIn("python -m pip check", workflow)

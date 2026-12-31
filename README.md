@@ -21,7 +21,7 @@
 
 **Project passport:** [docs/PROJECT_PASSPORT.md](docs/PROJECT_PASSPORT.md)  
 **Published release:** `v0.1.0` · 31 December 2026  
-**Current branch:** experimental relay implementation, unreleased (`0.2.0.dev0`)  
+**Release candidate:** `v0.2.0` · experimental relay transport · Git tag and Zenodo record pending  
 **CI:** [Repository checks](https://github.com/RFT-SIRM/Secure-Communications/actions/workflows/ci.yml) — Ubuntu/Python 3.11–3.13, macOS/Windows/Python 3.13 · [CodeQL security analysis](https://github.com/RFT-SIRM/Secure-Communications/actions/workflows/codeql.yml)  
 **License:** [BUSL-1.1](LICENSE) — source-available, not an Open Source license  
 **Author:** Evgeny Zaprudnov · [ORCID 0009-0007-8052-390X](https://orcid.org/0009-0007-8052-390X) · RFT-SIRM
@@ -63,7 +63,7 @@ Protocol implementation research and dependency gates are recorded in [Protocol 
 
 ## Current relay implementation
 
-The `main` branch now includes an experimental, single-node relay for opaque binary envelopes. It is an unreleased development increment after the archived `v0.1.0` snapshot and is not included in the v0.1.0 Zenodo record.
+The current `main` branch contains the `0.2.0` release candidate: an experimental, single-node relay for opaque binary envelopes. This source is separate from the archived `v0.1.0` snapshot and is not included in the v0.1.0 Zenodo record. The `v0.2.0` tag and its Zenodo version record have not yet been published.
 
 The implementation provides bounded SQLite storage, separate administrator/writer/reader bearer capabilities, message TTL, queue quotas, idempotent submission, polling, acknowledgement, and administrative mailbox revocation. The relay stores the binary envelope without parsing or decrypting it. The API contract and limits are recorded in [docs/RELAY.md](docs/RELAY.md); [docs/OPERATIONS.md](docs/OPERATIONS.md) explains local setup, mailbox lifecycle, request examples, storage permissions, and deployment boundaries.
 
@@ -82,7 +82,7 @@ The current implementation status and excluded guarantees are recorded in [Threa
 
 ## Development status
 
-**Published baseline:** `v0.1.0` remains the archived architecture and protocol foundation. **Current `main`:** experimental relay transport implementation, version `0.2.0.dev0`, not yet released or archived on Zenodo.
+**Published baseline:** `v0.1.0` remains the archived architecture and protocol foundation. **Current release candidate:** `v0.2.0` packages the experimental relay transport. Its Git tag and Zenodo version record are pending publication.
 
 Next gates:
 

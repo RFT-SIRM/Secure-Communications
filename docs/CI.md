@@ -47,4 +47,4 @@ The relay is a single-node transport prototype. Independent security review and 
 
 ## Release rule
 
-The exact commit proposed for a GitHub Release must have a successful CI run for that commit. The unreleased 0.2.0.dev0 package on main is separate from the archived v0.1.0 snapshot.
+The exact commit proposed for a GitHub Release must have a successful CI run for that commit. The v0.2.0 release candidate on main is separate from the archived v0.1.0 snapshot; the v0.2.0 tag and Zenodo archive are not yet published.

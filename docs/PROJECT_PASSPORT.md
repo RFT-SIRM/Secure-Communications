@@ -12,14 +12,15 @@
 | Affiliation | RFT-SIRM |
 | Project type | Research and software engineering |
 | Public status | Public repository |
-| Version | 0.1.0 |
-| Current stage | Architecture and protocol baseline (v0.1.0 release) |
-| Maturity | Versioned project foundation |
+| Version | 0.2.0 (release candidate) |
+| Current stage | Experimental single-node relay transport (v0.2.0 candidate) |
+| Maturity | Experimental transport prototype; cross-platform CI and CodeQL passed |
 | Initial documentation baseline | 31 December 2026 |
 | License | BUSL-1.1; see the complete LICENSE file |
 | Zenodo version DOI (v0.1.0) | https://doi.org/10.5281/zenodo.25832337 |
+| Zenodo version DOI (v0.2.0) | Pending publication; do not cite until confirmed |
 | Zenodo concept DOI | https://doi.org/10.5281/zenodo.25832336 |
-| Current main branch | Experimental opaque relay prototype; unreleased 0.2.0.dev0 |
+| Current main branch | v0.2.0 release candidate; Git tag and Zenodo archive pending |
 | Protocol decision record | docs/PROTOCOL_SELECTION.md (research baseline; no session runtime approved) |
 
 ## Purpose
@@ -43,7 +44,7 @@ These are objectives, not claims of existing functionality.
 
 ## Current contents
 
-Version 0.1.0 is the archived architecture and protocol baseline. The subsequent unreleased main-branch increment adds an experimental single-node relay for bounded opaque-envelope storage and delivery, documented in [Relay Contract](RELAY.md). The protocol/library evaluation is recorded in [Protocol Selection](PROTOCOL_SELECTION.md); no client session engine is integrated. The package version is 0.2.0.dev0; it is not part of the v0.1.0 Git tag or Zenodo archive.
+Version 0.1.0 is the archived architecture and protocol baseline. Version 0.2.0 is a release candidate that adds an experimental single-node relay for bounded opaque-envelope storage and delivery, documented in [Relay Contract](RELAY.md), with operational procedures in [Operations Guide](OPERATIONS.md). Protocol and library selection constraints are recorded in [Protocol Selection](PROTOCOL_SELECTION.md); no client session engine is integrated. The v0.2.0 tag and Zenodo version DOI remain pending publication; this release candidate is separate from the archived v0.1.0 tag and DOI.
 
 ## Current main-branch implementation
 

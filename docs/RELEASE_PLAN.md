@@ -6,7 +6,7 @@ The first versioned project baseline is 0.1.0, dated 31 December 2026. The GitHu
 
 ## Main branch after v0.1.0
 
-The published v0.1.0 Git tag and Zenodo archive remain unchanged. The current main branch contains an experimental relay implementation packaged as 0.2.0.dev0. That source is not part of the v0.1.0 archive and must not be described or cited using the v0.1.0 version DOI. A subsequent release requires its own Git tag, GitHub Release, metadata update, and Zenodo version record.
+The published v0.1.0 Git tag and Zenodo archive remain unchanged. The current main branch is prepared as the v0.2.0 release candidate, with package, citation, Zenodo metadata, and changelog aligned to that version. Its source is not part of the v0.1.0 archive and must not be described or cited using the v0.1.0 version DOI. The v0.2.0 Git tag, GitHub Release, and Zenodo version record remain pending publication.
 
 ## Continuous integration
 

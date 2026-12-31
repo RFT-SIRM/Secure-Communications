@@ -3,21 +3,18 @@
 All notable project changes are recorded here. Dates use ISO 8601.
 
 ## [Unreleased]
-- Added a weekly and push/PR-triggered CodeQL analysis workflow for Python, pinned to a full action commit SHA with read-only repository permissions plus scoped security-events reporting.
-- Added a source distribution integrity gate that checks release-critical documentation, metadata, source, and tests are included in the archive.
-- Added explicit SQLite schema versioning and refusal to open databases with an unsupported future schema version.
 
-- Added the relay operator guide with local setup, mailbox lifecycle, binary submission/poll/ack examples, database permissions, backup, retention, and deployment boundaries.
-- Added an explicit SQLite schema version marker and fail-closed handling for unsupported future schema versions.
-- Added CI checks for the installed console entry point, dependency consistency, and required files in the source distribution.
+## [0.2.0] - 2026-12-31
 
-- Added the first experimental opaque-envelope relay service with SQLite-backed bounded queues.
-- Added separate administrator, writer, and reader capabilities; mailbox revocation; idempotent enqueue; polling; acknowledgement; and message expiry.
-- Added strict HTTP request framing, bounded request concurrency, capability prevalidation, and private local database creation.
-- Added storage and HTTP regression tests, package metadata, and a Python 3.11–3.13 CI build/test matrix.
-- Kept the relay separate from session cryptography and documented its transport-only security boundary.
-- Fixed Windows portability in SQLite test connection cleanup and repository path assertions.
-- Added a fixed total deadline for request-body reads to bound slow uploads and prevent a single connection from holding a relay worker indefinitely.
+- Introduced an experimental, single-node store-and-forward relay for opaque client-produced binary envelopes.
+- Added bounded SQLite queues with separate administrator, writer, and reader bearer capabilities; mailbox creation and revocation; TTL; idempotent enqueue; polling; acknowledgement; and bounded idempotency records.
+- Added strict HTTP request framing, origin-form request-target validation, bounded query strings and payload sizes, request-body idle and total receive deadlines, capability prevalidation, duplicate JSON field rejection, and bounded request concurrency.
+- Hardened SQLite storage with private POSIX parent-directory and database-file permissions, WAL/full-synchronous settings, secure deletion, and explicit schema versioning that rejects unknown future schemas.
+- Added the relay contract, operator guide, threat model updates, and protocol-selection record covering Signal PQXDH/Triple Ratchet and MLS/PQ MLS standards and implementation constraints.
+- Added 33 repository, storage, and HTTP regression tests, including queue limits, capabilities, TTL, revocation, idempotency, concurrent sequence allocation, slow-upload deadlines, database permissions, and schema version handling.
+- Verified source and wheel distributions, archive contents, the installed console entry point, and the isolated wheel module entry point on Ubuntu/Python 3.11–3.13, macOS 26 Intel/Python 3.13, and Windows/Python 3.13.
+- Added a weekly and push/PR-triggered CodeQL analysis workflow; the release-candidate CodeQL run completed successfully.
+- Retained BUSL-1.1 and the original author, email, affiliation, and ORCID attribution.
 
 ## [0.1.0] - 2026-12-31
 

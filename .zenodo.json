@@ -1,7 +1,7 @@
 {
   "title": "RFT-SIRM Secure Communications",
   "upload_type": "software",
-  "description": "Version 0.1.0 establishes the RFT-SIRM Secure Communications architecture and protocol baseline. The release includes the system architecture and trust boundaries, protocol and identity requirements, cryptographic profile and standards watch, threat model, verification strategy, security and governance documentation, repository validation, and release metadata. It records the intended integration boundaries with ARITHION, SIRM-Core, SIRM-Security, SIRM-Studio, and Lean 4. License: BUSL-1.1.",
+  "description": "Version 0.2.0 is an experimental, single-node, store-and-forward relay transport for opaque client-produced binary envelopes. It includes a bounded SQLite queue; separate administrator, writer, and reader bearer capabilities; mailbox creation and revocation; expiry and idempotent submission; polling and acknowledgement; strict HTTP request validation; private POSIX database storage; SQLite schema versioning; and bounded request-body receive time. The archive includes the relay contract, operations guide, threat model, protocol-selection record, tests, cross-platform CI, and CodeQL workflow. This release does not implement end-to-end session cryptography, user/device identity, a ratchet, forward secrecy, post-compromise security, MLS group messaging, or real-time media. It is not a functional end-to-end messenger or a production service. License: BUSL-1.1.",
   "creators": [
     {
       "name": "Zaprudnov, Evgeny",
@@ -12,17 +12,14 @@
   "license": "BUSL-1.1",
   "keywords": [
     "secure communications",
-    "end-to-end encryption architecture",
-    "secure messaging protocols",
-    "post-quantum cryptography",
-    "ML-KEM",
-    "ML-DSA",
-    "Messaging Layer Security",
-    "device identity",
-    "formal methods",
-    "Lean 4",
+    "opaque message relay",
+    "store-and-forward transport",
+    "SQLite",
+    "Python",
+    "message routing",
+    "protocol security research",
     "RFT-SIRM"
   ],
   "access_right": "open",
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

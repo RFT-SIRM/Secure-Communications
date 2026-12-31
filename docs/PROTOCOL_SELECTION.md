@@ -117,7 +117,7 @@ A future client cryptographic engine should have its own explicit language/runti
 
 ## 6. Release implications
 
-The 0.2.0 release candidate may be released only as an experimental relay-transport artifact. It must not be described as a functional end-to-end messaging alpha, a secure messenger, or a post-quantum messaging implementation.
+The 0.2.0 artifact is limited to an experimental relay-transport release. It must not be described as a functional end-to-end messaging alpha, a secure messenger, or a post-quantum messaging implementation.
 
 A later functional messaging alpha requires an approved implementation profile, device identity/key lifecycle, client-side session/group state, end-to-end interoperability tests, persistence/recovery tests, and an independent review of the integrated protocol. Production use requires a separate security review and deployment assessment.
 

@@ -106,4 +106,4 @@ The relay operator can observe mailbox identifiers, message sizes, timing, seque
 
 ## Version boundary
 
-This code belongs to the unreleased `0.2.0.dev0` development line on `main`. It is not part of the `v0.1.0` Git tag or its Zenodo version archive. The published `v0.1.0` snapshot and its DOI remain unchanged.
+This code is the experimental relay transport included in the `v0.2.0` release candidate on `main`. The `v0.2.0` Git tag and Zenodo version archive are pending publication. It is not part of the `v0.1.0` Git tag or its Zenodo version archive; the published `v0.1.0` snapshot and its DOI remain unchanged.
