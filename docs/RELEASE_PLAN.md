@@ -4,6 +4,10 @@
 
 No versioned software release or Zenodo DOI has been published for this repository. The initial public baseline is documentation-only.
 
+## Continuous integration
+
+The GitHub Actions workflow at .github/workflows/ci.yml runs on pushes to main, pull requests targeting main, version tags matching v*, and manual dispatch. The workflow performs documentation, metadata, link, SVG, CFF, Zenodo JSON, license-parameter, and repository-policy checks on Python 3.11, 3.12, and 3.13. A release candidate must have a successful run for the exact commit being tagged.
+
 ## Release sequence
 
 For each release:

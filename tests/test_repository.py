@@ -1,0 +1,180 @@
+from __future__ import annotations
+
+import json
+import re
+import unittest
+import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+README = ROOT / "README.md"
+
+
+class ReferenceCollector(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.targets: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        for name, value in attrs:
+            if name in {"href", "src"} and value:
+                self.targets.append(value)
+
+
+def markdown_targets(path: Path) -> list[str]:
+    source = path.read_text(encoding="utf-8")
+    fence = chr(96) * 3
+    source = "".join(source.split(fence)[::2])
+    targets = [
+        match.group(1).strip().split(maxsplit=1)[0].strip("<>")
+        for match in re.finditer(r"(?<!!)\\[[^\\]]+\\]\\(([^)]+)\\)", source)
+    ]
+    parser = ReferenceCollector()
+    parser.feed(source)
+    targets.extend(parser.targets)
+    return targets
+
+
+def is_external(target: str) -> bool:
+    parsed = urlsplit(target)
+    return bool(parsed.scheme or parsed.netloc)
+
+
+class RepositoryStructureTests(unittest.TestCase):
+    def test_exactly_ten_badges_are_used_and_present(self) -> None:
+        readme = README.read_text(encoding="utf-8")
+        used = re.findall(r'<img\\s+[^>]*src="(docs/badges/[^"]+\\.svg)"', readme)
+        available = sorted(str(path.relative_to(ROOT)) for path in (ROOT / "docs" / "badges").glob("*.svg"))
+
+        self.assertEqual(len(used), 10, "README must display exactly ten project badges")
+        self.assertEqual(len(set(used)), 10, "README badge paths must be unique")
+        self.assertEqual(sorted(used), available, "Every badge asset must be used exactly once")
+
+    def test_badges_are_valid_svg_with_consistent_dimensions(self) -> None:
+        badge_dir = ROOT / "docs" / "badges"
+        badges = sorted(badge_dir.glob("*.svg"))
+        self.assertEqual(len(badges), 10)
+
+        for badge in badges:
+            with self.subTest(badge=badge.name):
+                root = ET.parse(badge).getroot()
+                self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg")
+                self.assertEqual(root.attrib.get("width"), "168")
+                self.assertEqual(root.attrib.get("height"), "34")
+                self.assertEqual(root.attrib.get("viewBox"), "0 0 168 34")
+                self.assertEqual(root.attrib.get("role"), "img")
+                self.assertTrue(root.attrib.get("aria-label"))
+
+                for element in root.iter():
+                    for attribute, value in element.attrib.items():
+                        self.assertFalse(attribute.lower().startswith("on"), f"Event attribute in {badge}")
+                        if attribute.lower().endswith("href"):
+                            self.assertFalse(
+                                value.startswith(("http:", "https:", "//")),
+                                f"External resource reference in {badge}",
+                            )
+                    self.assertNotEqual(element.tag.lower(), "{http://www.w3.org/2000/svg}script")
+
+    def test_all_local_markdown_and_html_references_exist(self) -> None:
+        markdown_files = sorted(ROOT.rglob("*.md"))
+        missing: list[str] = []
+
+        for source in markdown_files:
+            for target in markdown_targets(source):
+                if is_external(target) or target.startswith("#"):
+                    continue
+                parsed = urlsplit(target)
+                if not parsed.path:
+                    continue
+                relative_path = unquote(parsed.path)
+                resolved = (source.parent / relative_path).resolve()
+                if not resolved.is_relative_to(ROOT.resolve()):
+                    missing.append(f"{source.relative_to(ROOT)} -> path escapes repository: {target}")
+                elif not resolved.exists():
+                    missing.append(f"{source.relative_to(ROOT)} -> missing: {target}")
+
+        self.assertEqual(missing, [], "\\n".join(missing))
+
+    def test_ci_badge_links_to_the_repository_workflow(self) -> None:
+        readme = README.read_text(encoding="utf-8")
+        self.assertIn('href=".github/workflows/ci.yml"', readme)
+        self.assertIn('src="docs/badges/ci-workflow.svg"', readme)
+        self.assertTrue((ROOT / ".github" / "workflows" / "ci.yml").is_file())
+
+    def test_citation_metadata_has_author_orcid_and_license(self) -> None:
+        citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+        required = [
+            "cff-version: 1.2.0",
+            'title: "RFT-SIRM Secure Communications"',
+            "type: software",
+            "family-names: Zaprudnov",
+            "given-names: Evgeny",
+            "affiliation: RFT-SIRM",
+            'orcid: "https://orcid.org/0009-0007-8052-390X"',
+            "license: BUSL-1.1",
+            'repository-code: "https://github.com/RFT-SIRM/Secure-Communications"',
+        ]
+        for item in required:
+            with self.subTest(item=item):
+                self.assertIn(item, citation)
+
+    def test_zenodo_metadata_is_valid_and_consistent(self) -> None:
+        metadata = json.loads((ROOT / ".zenodo.json").read_text(encoding="utf-8"))
+        self.assertEqual(metadata.get("title"), "RFT-SIRM Secure Communications")
+        self.assertEqual(metadata.get("upload_type"), "software")
+        self.assertEqual(metadata.get("access_right"), "open")
+        self.assertEqual(metadata.get("license"), "BUSL-1.1")
+        self.assertTrue(metadata.get("description"))
+
+        creators = metadata.get("creators")
+        self.assertIsInstance(creators, list)
+        self.assertEqual(len(creators), 1)
+        self.assertEqual(creators[0].get("name"), "Zaprudnov, Evgeny")
+        self.assertEqual(creators[0].get("affiliation"), "RFT-SIRM")
+        self.assertEqual(creators[0].get("orcid"), "0009-0007-8052-390X")
+
+    def test_busl_parameters_are_complete_and_well_formed(self) -> None:
+        license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
+        self.assertTrue(license_text.startswith("Business Source License 1.1\\n"))
+        self.assertIn("Licensor: Evgeny Zaprudnov", license_text)
+        self.assertIn("Licensed Work: Secure Communications", license_text)
+        self.assertIn("Additional Use Grant: None", license_text)
+        self.assertIn("Change Date: 2030-12-31", license_text)
+        self.assertIn("Change License: GNU General Public License version 2.0 or any later version (GPL-2.0-or-later)", license_text)
+        self.assertIn("This License is not an Open Source license.", license_text)
+        self.assertIn("fourth anniversary of the first publicly available distribution", license_text)
+        self.assertRegex(license_text, r"(?m)^Change Date: \\d{4}-\\d{2}-\\d{2}$")
+
+    def test_ci_has_minimal_permissions_and_pinned_actions(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("  push:", workflow)
+        self.assertIn("  pull_request:", workflow)
+        self.assertIn("  workflow_dispatch:", workflow)
+        self.assertRegex(workflow, r"(?ms)^permissions:\\n  contents: read\\s*$")
+        self.assertIn("persist-credentials: false", workflow)
+        self.assertNotIn("pull_request_target", workflow)
+        self.assertNotIn("secrets.", workflow)
+
+        checkout = re.search(r"uses:\\s+actions/checkout@([0-9a-f]{40})", workflow)
+        setup_python = re.search(r"uses:\\s+actions/setup-python@([0-9a-f]{40})", workflow)
+        self.assertIsNotNone(checkout, "actions/checkout must be pinned to a full commit SHA")
+        self.assertIsNotNone(setup_python, "actions/setup-python must be pinned to a full commit SHA")
+
+    def test_dependabot_targets_main_and_tracks_github_actions(self) -> None:
+        config = (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
+        self.assertIn("version: 2", config)
+        self.assertIn("package-ecosystem: github-actions", config)
+        self.assertIn("target-branch: main", config)
+        self.assertIn("interval: weekly", config)
+
+    def test_sensitive_local_data_is_ignored(self) -> None:
+        ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
+        for entry in ("*.pem", "*.key", "*.p12", ".env", "private-keys/", "backups/", "user-data/"):
+            with self.subTest(entry=entry):
+                self.assertIn(entry, ignore)
+
+
+if __name__ == "__main__":
+    unittest.main()

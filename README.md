@@ -15,12 +15,13 @@
   <a href="docs/PROTOCOL_REQUIREMENTS.md"><img src="docs/badges/group-messaging.svg" width="151" height="31" alt="Group messaging: MLS integration under evaluation"></a>&nbsp;&nbsp;
   <a href="docs/ARCHITECTURE.md"><img src="docs/badges/realtime-media.svg" width="151" height="31" alt="Real-time media: WebRTC and SFrame design"></a>&nbsp;&nbsp;
   <a href="docs/VERIFICATION_STRATEGY.md"><img src="docs/badges/formal-methods.svg" width="151" height="31" alt="Lean 4 formal protocol model planned"></a>&nbsp;&nbsp;
-  <a href="docs/ARCHITECTURE.md"><img src="docs/badges/rft-sirm-stack.svg" width="151" height="31" alt="RFT-SIRM stack integration points"></a>&nbsp;&nbsp;
+  <a href=".github/workflows/ci.yml"><img src="docs/badges/ci-workflow.svg" width="151" height="31" alt="Repository CI: documentation and metadata checks"></a>&nbsp;&nbsp;
   <a href="LICENSE"><img src="docs/badges/license.svg" width="151" height="31" alt="BUSL 1.1 source available license"></a>
 </p>
 
 **Project passport:** [docs/PROJECT_PASSPORT.md](docs/PROJECT_PASSPORT.md)  
 **Status:** architecture and protocol requirements · pre-alpha · no usable messenger released  
+**CI:** [GitHub Actions checks](https://github.com/RFT-SIRM/Secure-Communications/actions/workflows/ci.yml) — documentation, metadata, link, and SVG validation  
 **License:** [BUSL-1.1](LICENSE) — source-available, not an Open Source license  
 **Author:** Evgeny Zaprudnov · [ORCID 0009-0007-8052-390X](https://orcid.org/0009-0007-8052-390X) · RFT-SIRM
 
@@ -85,6 +86,8 @@ Planned gates:
 5. Add multi-device and group messaging only after the 1:1 protocol is independently reviewed.
 6. Add files and real-time media as separate protocol surfaces.
 7. Complete security testing and independent review before any production-readiness claim.
+
+See [CI and repository checks](docs/CI.md) for the automated validation scope.
 
 ## Citation and archival record
 
