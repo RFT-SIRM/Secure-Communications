@@ -13,8 +13,8 @@
 | Project type | Research and software engineering |
 | Public status | Public repository |
 | Version | 0.2.0 (published release; 2026-12-31) |
-| Current stage | Published v0.2.0 relay; experimental two-member MLS client and relay HTTP adapter on main |
-| Maturity | Experimental relay and relay-backed two-member MLS integration; persistent identity/state and independent integration audit remain open |
+| Current stage | Published v0.2.0 relay; experimental relay-backed two-member MLS client with encrypted persistent SQLite profiles on main |
+| Maturity | Experimental relay-backed MLS and persistent-profile integration; OS-backed identity/key lifecycle, recovery, and independent integration audit remain open |
 | Initial documentation baseline | 31 December 2026 |
 | License | BUSL-1.1; see the complete LICENSE file |
 | Zenodo version DOI (v0.1.0) | https://doi.org/10.5281/zenodo.25832337 |
@@ -50,7 +50,7 @@ Version 0.1.0 is the archived architecture and protocol baseline. Version 0.2.0 
 
 The relay prototype supports temporary opaque-envelope transport with SQLite storage, separated bearer capabilities, queue limits, TTL, idempotent submission, polling, acknowledgement, and mailbox revocation. The relay itself does not implement end-to-end session cryptography, user/device identity, a ratchet, forward secrecy, post-compromise security, MLS group state, or media transport. Operational usage and deployment prerequisites are documented in [Operations Guide](OPERATIONS.md).
 
-The current `main` branch separately contains an experimental two-member MLS client built on OpenMLS 0.10.0 and the classical RFC 9420 MTI ciphersuite. It validates signed KeyPackages, checks credential labels against expected values supplied by the calling application, processes Welcome messages, and exchanges private application payloads. The prototype uses ephemeral in-memory storage, is not post-quantum, and does not implement an Authentication Service, persistent key store, Delivery Service integration, full membership lifecycle, or production-ready client. It is not part of the v0.2.0 archive; see [MLS Client Prototype](MLS_CLIENT_PROTOTYPE.md).
+The current `main` branch separately contains an experimental two-member MLS client built on OpenMLS 0.10.0 and the classical RFC 9420 MTI ciphersuite. It validates signed KeyPackages, checks credential labels against expected values supplied by the calling application, processes Welcome messages, and exchanges private application payloads. A bounded Rust HTTP adapter transports opaque MLS artifacts through the existing Python relay; a CI example verifies the exchange in both directions. A persistent-profile variant uses the upstream OpenMLS SQLite provider, AES-256-GCM record-level encryption, transactional MLS state updates, profile locking, and restart/replay regression tests. The profile key is currently injected through an environment variable, not an OS keychain. SQLite row keys and structure remain visible; ciphertext is not bound to row coordinates and database rollback/substitution is not detected, so the local database remains trusted. No backup/recovery facility is provided. The client is not post-quantum, and authenticated mailbox provisioning, complete membership lifecycle, full application UI, and independent security/interoperability review remain open. This work is untagged and is not part of the v0.2.0 archive; see [MLS Client Prototype](MLS_CLIENT_PROTOTYPE.md).
 
 ## Explicit non-claims
 

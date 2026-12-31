@@ -74,7 +74,7 @@ The initial standards direction is MLS (RFC 9420) rather than a new group protoc
 - multi-device membership semantics;
 - interoperability and downgrade behavior.
 
-The PQ MLS cipher-suite work is tracked as an evolving specification, not treated as a final RFC merely because a draft exists. The experimental two-member client prototype integrates OpenMLS 0.10.0 with the classical MLS MTI ciphersuite. It does not enable the PQ ciphersuite draft feature, and it does not yet include durable state, delivery-service integration, membership policy, or independent interoperability evidence. The prototype is not a post-quantum messaging implementation or a production group stack.
+The PQ MLS cipher-suite work is tracked as an evolving specification, not treated as a final RFC merely because a draft exists. The experimental two-member client prototype integrates OpenMLS 0.10.0 with the classical MLS MTI ciphersuite and an HTTP adapter to the existing opaque relay. It does not enable the PQ ciphersuite draft feature. An untagged persistent-profile variant uses the upstream SQLite provider with per-record AES-256-GCM encryption and transactionally coupled group-state updates; the key is currently environment-injected, not OS-backed. The codec does not bind ciphertext to SQLite row keys and does not provide whole-database integrity or anti-rollback protection, so the local database remains a trusted component. The prototype is not a post-quantum messaging implementation or a production group stack.
 
 ## 7. Relay and offline-delivery plane
 

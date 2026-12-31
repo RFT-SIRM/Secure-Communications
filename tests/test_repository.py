@@ -213,7 +213,7 @@ class RepositoryStructureTests(unittest.TestCase):
 
     def test_sensitive_local_data_is_ignored(self) -> None:
         ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
-        for entry in ("*.pem", "*.key", "*.p12", "*.seed", "*.secret", "*.token", "*.private", "*.egg-info/", ".env", "private-keys/", "backups/", "user-data/", "*-wal", "*-shm", "*-journal"):
+        for entry in ("*.pem", "*.key", "*.p12", "*.seed", "*.secret", "*.token", "*.private", "*.egg-info/", ".env", "private-keys/", "backups/", "user-data/", "mls-profile.lock", "*-wal", "*-shm", "*-journal"):
             with self.subTest(entry=entry):
                 self.assertIn(entry, ignore)
 
@@ -253,8 +253,10 @@ class RepositoryStructureTests(unittest.TestCase):
         )
         toolchain = tomllib.loads((ROOT / "rust-toolchain.toml").read_text(encoding="utf-8"))
         source = (ROOT / "crates" / "sirm-mls-client" / "src" / "lib.rs").read_text(encoding="utf-8")
+        storage_source = (ROOT / "crates" / "sirm-mls-client" / "src" / "storage.rs").read_text(encoding="utf-8")
         relay_source = (ROOT / "crates" / "sirm-mls-client" / "src" / "relay.rs").read_text(encoding="utf-8")
         tests = (ROOT / "crates" / "sirm-mls-client" / "tests" / "two_party.rs").read_text(encoding="utf-8")
+        persistent_tests = (ROOT / "crates" / "sirm-mls-client" / "tests" / "persistent_storage.rs").read_text(encoding="utf-8")
         example = (ROOT / "crates" / "sirm-mls-client" / "examples" / "two_party.rs").read_text(encoding="utf-8")
         relay_example = (ROOT / "crates" / "sirm-mls-client" / "examples" / "relay_two_party.rs").read_text(encoding="utf-8")
         docs = (ROOT / "docs" / "MLS_CLIENT_PROTOTYPE.md").read_text(encoding="utf-8").lower()
@@ -269,6 +271,12 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertEqual(package["dependencies"]["openmls_basic_credential"]["version"], "=0.7.0")
         self.assertEqual(package["dependencies"]["openmls_rust_crypto"]["version"], "=0.7.0")
         self.assertEqual(package["dependencies"]["openmls_traits"]["version"], "=0.7.0")
+        self.assertEqual(package["dependencies"]["openmls_sqlite_storage"]["version"], "=0.4.0")
+        self.assertEqual(package["dependencies"]["aes-gcm"]["version"], "=0.11.1")
+        self.assertIn("zeroize", package["dependencies"]["aes-gcm"]["features"])
+        self.assertEqual(package["dependencies"]["fs2"], "=0.4.3")
+        self.assertEqual(package["dependencies"]["rusqlite"]["version"], "=0.41.0")
+        self.assertIn("derive", package["dependencies"]["serde"]["features"])
         self.assertEqual(package["dependencies"]["base64"], "=0.23.1")
         self.assertEqual(package["dependencies"]["serde_json"], "=1.0.158")
         self.assertEqual(package["dependencies"]["ureq"]["version"], "=3.6.1")
@@ -290,9 +298,23 @@ class RepositoryStructureTests(unittest.TestCase):
             "MAX_APPLICATION_MESSAGE_BYTES",
             "incoming application message exceeds",
             "rejects_authenticated_application_payloads_over_the_inbound_limit",
+            "PersistentMlsClient",
+            "EncryptedJsonCodec",
+            "AES-256-GCM",
+            "SIRM_MLS_STORAGE_KEY_HEX",
+            "with_group_transaction",
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, source)
+        for marker in (
+            "try_lock_exclusive",
+            "SIRMSQL1",
+            "secure_delete",
+            "SIRM_MLS_STORAGE_KEY_HEX",
+            "assert_zeroize_on_drop::<Aes256Gcm>()",
+        ):
+            with self.subTest(storage_marker=marker):
+                self.assertIn(marker, storage_source)
         for marker in (
             "two_members_exchange_authenticated_application_messages",
             "replayed_application_message_is_rejected",
@@ -302,7 +324,23 @@ class RepositoryStructureTests(unittest.TestCase):
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, tests)
-        for marker in ("not post-quantum", "in-memory storage", "authentication service", "delivery service"):
+        for marker in (
+            "persistent_profiles_resume_group_state_and_ratchets_after_restart",
+            "persistent_profile_rejects_identity_substitution",
+            "profile_lock_prevents_concurrent_open",
+            "persistent_profile_uses_private_posix_permissions",
+        ):
+            with self.subTest(persistent_test=marker):
+                self.assertIn(marker, persistent_tests)
+        for marker in (
+            "not post-quantum",
+            "in-memory test provider",
+            "persistent profile storage",
+            "record-level encryption",
+            "does not bind a ciphertext to its storage row",
+            "authentication service",
+            "delivery service",
+        ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, docs)
         for operating_system in ("ubuntu-latest", "windows-latest", "macos-26"):
@@ -334,7 +372,9 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("cargo run --package sirm-mls-client --example two_party", docs)
         self.assertIn("MLS Client Prototype", readme)
         passport = (ROOT / "docs" / "PROJECT_PASSPORT.md").read_text(encoding="utf-8").lower()
-        self.assertIn("two-member mls client prototype", passport)
+        self.assertIn("two-member mls client", passport)
+        self.assertIn("encrypted persistent sqlite profiles", passport)
+        self.assertIn("SIRM_MLS_STORAGE_KEY_HEX", workflow)
         self.assertIn("not part of the v0.2.0 archive", passport)
 
     def test_protocol_selection_record_does_not_claim_an_implemented_session(self) -> None:
@@ -343,6 +383,11 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("agpl-3.0", decision)
         self.assertIn("draft-ietf-mls-pq-ciphersuites-09", decision)
         self.assertIn("not a published rfc", decision)
+        self.assertIn("persistentmlsclient", decision)
+        self.assertIn("rollback", decision)
+        threat_model = (ROOT / "docs" / "THREAT_MODEL.md").read_text(encoding="utf-8").lower()
+        self.assertIn("record-level", threat_model)
+        self.assertIn("row substitution", threat_model)
         readme = README.read_text(encoding="utf-8")
         self.assertIn("docs/PROTOCOL_SELECTION.md", readme)
         release_plan = (ROOT / "docs" / "RELEASE_PLAN.md").read_text(encoding="utf-8").lower()

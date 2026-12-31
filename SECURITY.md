@@ -2,7 +2,7 @@
 
 ## Project maturity
 
-The repository contains an experimental single-node relay for opaque client-produced envelopes. It does not provide the end-to-end session protocol, client identity, a ratchet, forward secrecy, post-compromise security, or a complete messaging application. The relay prototype is not a production security boundary. Do not use it for sensitive, regulated, or production communications.
+The repository contains an experimental single-node opaque-envelope relay and an untagged Rust two-member MLS client with a bounded relay adapter and an experimental persistent SQLite profile. The client uses a classical MLS ciphersuite, not a post-quantum profile. Persistent profile encryption is record-level and uses an environment-injected key; it does not provide OS-backed key storage, database-wide integrity, rollback detection, backup, or recovery. Trusted device enrollment, full membership policy, independent interoperability, and security review remain outstanding. This is not a complete or production-ready messaging application or security boundary. Do not use it for sensitive, regulated, or production communications.
 
 ## Reporting a potential vulnerability
 

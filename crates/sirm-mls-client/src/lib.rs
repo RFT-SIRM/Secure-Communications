@@ -1,20 +1,26 @@
-//! Experimental client-side MLS prototype.
+//! Experimental client-side MLS implementation.
 //!
-//! This crate demonstrates a two-member RFC 9420 conversation using the
-//! classical X25519 / AES-128-GCM / Ed25519 ciphersuite. It deliberately does
-//! not enable OpenMLS draft post-quantum ciphersuites. Client state is held in
-//! OpenMLS's in-memory storage provider and is lost when the process exits.
-//! This is an interoperability and integration prototype, not a production
-//! key store or a complete messaging client.
+//! MlsClient provides an in-memory test profile; PersistentMlsClient provides
+//! encrypted SQLite profile storage and transactional MLS state transitions.
+//! The sibling relay module transports opaque envelopes only.
 
-use std::fmt;
-
-pub mod relay;
+use std::{
+    fmt,
+    path::Path,
+    sync::Arc,
+};
 
 use openmls::prelude::{tls_codec::*, *};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
-use openmls_traits::OpenMlsProvider;
+use openmls_traits::OpenMlsProvider as OpenMlsProviderTrait;
+use rusqlite::Connection;
+
+pub mod relay;
+pub mod storage;
+pub use storage::{EncryptedJsonCodec, SqliteMlsProvider};
+
+use crate::storage::{store_client_metadata, ClientMetadata};
 
 /// The classical RFC 9420 mandatory-to-implement X25519 ciphersuite.
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
@@ -27,6 +33,7 @@ pub const MAX_MLS_MESSAGE_BYTES: usize = 256 * 1024;
 pub const MAX_APPLICATION_MESSAGE_BYTES: usize = 128 * 1024;
 
 const MAX_IDENTITY_BYTES: usize = 128;
+const PROFILE_METADATA_SCHEMA: u32 = 1;
 
 /// Error returned by the experimental MLS client boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,8 +57,8 @@ pub type Result<T> = std::result::Result<T, MlsClientError>;
 
 /// Serialized MLS artifacts needed when inviting a second member.
 ///
-/// `commit` must be delivered to existing group members; `welcome` is delivered
-/// to the new member. For an initial two-member group, the creator merges the
+/// Commit must be delivered to existing group members; Welcome is delivered to
+/// the new member. For an initial two-member group, the creator merges the
 /// commit locally before returning this bundle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invitation {
@@ -59,20 +66,26 @@ pub struct Invitation {
     pub welcome: Vec<u8>,
 }
 
-/// One local MLS client backed by ephemeral in-memory storage.
+/// One local MLS client, parameterized by its OpenMLS provider.
 ///
-/// The identity bytes are an MLS `BasicCredential` label. They are not a
-/// verified human identity. The application must authenticate the binding
-/// between this credential and a real person/device through a separately
-/// designed authentication and contact-verification service.
-pub struct MlsClient {
-    provider: OpenMlsRustCrypto,
+/// The default provider is ephemeral and intended for tests. Use
+/// PersistentMlsClient for encrypted, durable local state.
+pub struct MlsClient<P = OpenMlsRustCrypto>
+where
+    P: openmls::storage::OpenMlsProvider,
+{
+    provider: P,
     signature_keys: SignatureKeyPair,
     credential: CredentialWithKey,
+    identity: Vec<u8>,
     group: Option<MlsGroup>,
+    transaction_connection: Option<Arc<Connection>>,
 }
 
-impl MlsClient {
+/// Persistent local MLS client backed by an encrypted SQLite profile.
+pub type PersistentMlsClient = MlsClient<SqliteMlsProvider>;
+
+impl MlsClient<OpenMlsRustCrypto> {
     /// Create an isolated client identity and ephemeral MLS key store.
     pub fn new(identity: &[u8]) -> Result<Self> {
         validate_identity_label(identity)?;
@@ -94,31 +107,147 @@ impl MlsClient {
             provider,
             signature_keys,
             credential,
+            identity: identity.to_vec(),
             group: None,
+            transaction_connection: None,
         })
     }
+}
 
+impl PersistentMlsClient {
+    /// Open or create an encrypted local MLS profile.
+    ///
+    /// The profile directory must be private. The environment variable
+    /// SIRM_MLS_STORAGE_KEY_HEX must contain a 256-bit key encoded as 64 hex
+    /// characters. On POSIX, the directory mode must be 0700 and the SQLite
+    /// database mode 0600. On Windows, use a per-user directory with a
+    /// restrictive ACL.
+    ///
+    /// OpenMLS records and the client metadata row are encrypted with
+    /// AES-256-GCM. MLS state transitions and their metadata writes use one
+    /// SQLite transaction so a rejected or interrupted operation does not
+    /// leave the in-memory group ahead of the persisted state.
+    pub fn open(data_directory: impl AsRef<Path>, identity: &[u8]) -> Result<Self> {
+        validate_identity_label(identity)?;
+
+        let provider = SqliteMlsProvider::open(data_directory.as_ref())?;
+        let metadata = provider.load_metadata()?;
+        let connection = provider.connection();
+
+        if provider.is_new_database() {
+            if metadata.is_some() {
+                return Err(MlsClientError::new(
+                    "new MLS database unexpectedly contains profile metadata",
+                ));
+            }
+
+            let signature_keys = SignatureKeyPair::new(CIPHERSUITE.signature_algorithm())
+                .map_err(MlsClientError::new)?;
+            let credential = CredentialWithKey {
+                credential: BasicCredential::new(identity.to_vec()).into(),
+                signature_key: signature_keys.to_public_vec().into(),
+            };
+
+            let transaction = connection
+                .unchecked_transaction()
+                .map_err(MlsClientError::new)?;
+            signature_keys
+                .store(provider.storage())
+                .map_err(MlsClientError::new)?;
+
+            let client = Self {
+                provider,
+                signature_keys,
+                credential,
+                identity: identity.to_vec(),
+                group: None,
+                transaction_connection: Some(Arc::clone(&connection)),
+            };
+            client.persist_metadata(None)?;
+            transaction.commit().map_err(MlsClientError::new)?;
+            return Ok(client);
+        }
+
+        let metadata = metadata.ok_or_else(|| {
+            MlsClientError::new(
+                "existing MLS database has no authenticated client metadata; refusing to reinitialize",
+            )
+        })?;
+        if metadata.identity != identity {
+            return Err(MlsClientError::new(
+                "MLS profile identity does not match the requested identity",
+            ));
+        }
+
+        let signature_keys = SignatureKeyPair::read(
+            provider.storage(),
+            &metadata.signing_public_key,
+            CIPHERSUITE.signature_algorithm(),
+        )
+        .ok_or_else(|| {
+            MlsClientError::new("MLS signing key is missing from encrypted profile storage")
+        })?;
+
+        let credential = CredentialWithKey {
+            credential: BasicCredential::new(identity.to_vec()).into(),
+            signature_key: signature_keys.to_public_vec().into(),
+        };
+
+        let group = match metadata.group_id {
+            Some(encoded_group_id) => {
+                let group_id = GroupId::tls_deserialize_exact(encoded_group_id.as_slice())
+                    .map_err(MlsClientError::new)?;
+                Some(
+                    MlsGroup::load(provider.storage(), &group_id)
+                        .map_err(MlsClientError::new)?
+                        .ok_or_else(|| {
+                            MlsClientError::new(
+                                "profile metadata references an MLS group absent from storage",
+                            )
+                        })?,
+                )
+            }
+            None => None,
+        };
+
+        Ok(Self {
+            provider,
+            signature_keys,
+            credential,
+            identity: identity.to_vec(),
+            group,
+            transaction_connection: Some(connection),
+        })
+    }
+}
+
+impl<P> MlsClient<P>
+where
+    P: openmls::storage::OpenMlsProvider,
+{
     /// Generate a signed public KeyPackage for an invitation by another member.
     pub fn create_key_package(&self) -> Result<Vec<u8>> {
-        let bundle = KeyPackage::builder()
-            .build(
-                CIPHERSUITE,
-                &self.provider,
-                &self.signature_keys,
-                self.credential.clone(),
-            )
-            .map_err(MlsClientError::new)?;
-        let bytes = bundle
-            .key_package()
-            .tls_serialize_detached()
-            .map_err(MlsClientError::new)?;
-        validate_wire_size(&bytes)?;
-        Ok(bytes)
+        self.with_storage_transaction(|| {
+            let bundle = KeyPackage::builder()
+                .build(
+                    CIPHERSUITE,
+                    &self.provider,
+                    &self.signature_keys,
+                    self.credential.clone(),
+                )
+                .map_err(MlsClientError::new)?;
+            let bytes = bundle
+                .key_package()
+                .tls_serialize_detached()
+                .map_err(MlsClientError::new)?;
+            validate_wire_size(&bytes)?;
+            Ok(bytes)
+        })
     }
 
     /// Create a new two-member MLS group and invite the expected peer.
     ///
-    /// The caller must supply the peer identity bytes obtained from an
+    /// The caller must supply peer identity bytes obtained from an
     /// authenticated directory or a user-verified contact record. OpenMLS
     /// validates the KeyPackage signature and protocol constraints; this
     /// comparison binds the validated credential label to the caller's
@@ -136,74 +265,79 @@ impl MlsClient {
         validate_wire_size(key_package)?;
         validate_identity_label(expected_peer_identity)?;
 
-        // Parse into OpenMLS's untrusted input type, then validate the signature,
-        // protocol version, and ciphersuite before using the KeyPackage.
-        let peer_key_package_in =
-            KeyPackageIn::tls_deserialize_exact(key_package).map_err(MlsClientError::new)?;
-        let peer_key_package = peer_key_package_in
-            .validate(self.provider.crypto(), ProtocolVersion::Mls10)
-            .map_err(MlsClientError::new)?;
-        if peer_key_package.ciphersuite() != CIPHERSUITE {
-            return Err(MlsClientError::new(
-                "peer KeyPackage uses an unsupported ciphersuite",
-            ));
-        }
-        if peer_key_package
-            .leaf_node()
-            .credential()
-            .serialized_content()
-            != expected_peer_identity
-        {
-            return Err(MlsClientError::new(
-                "peer KeyPackage identity does not match the trusted expected identity",
-            ));
-        }
-        let config = MlsGroupCreateConfig::builder()
-            .ciphersuite(CIPHERSUITE)
-            .use_ratchet_tree_extension(true)
-            .build();
-        let mut group = MlsGroup::new(
-            &self.provider,
-            &self.signature_keys,
-            &config,
-            self.credential.clone(),
-        )
-        .map_err(MlsClientError::new)?;
+        let (invitation, group) = self.with_storage_transaction(|| {
+            // Parse into OpenMLS's untrusted input type, then validate the
+            // signature, protocol version, and ciphersuite before use.
+            let peer_key_package_in =
+                KeyPackageIn::tls_deserialize_exact(key_package).map_err(MlsClientError::new)?;
+            let peer_key_package = peer_key_package_in
+                .validate(self.provider.crypto(), ProtocolVersion::Mls10)
+                .map_err(MlsClientError::new)?;
+            if peer_key_package.ciphersuite() != CIPHERSUITE {
+                return Err(MlsClientError::new(
+                    "peer KeyPackage uses an unsupported ciphersuite",
+                ));
+            }
+            if peer_key_package
+                .leaf_node()
+                .credential()
+                .serialized_content()
+                != expected_peer_identity
+            {
+                return Err(MlsClientError::new(
+                    "peer KeyPackage identity does not match the trusted expected identity",
+                ));
+            }
 
-        let (commit, welcome, _) = group
-            .add_members(
+            let config = MlsGroupCreateConfig::builder()
+                .ciphersuite(CIPHERSUITE)
+                .use_ratchet_tree_extension(true)
+                .build();
+            let mut group = MlsGroup::new(
                 &self.provider,
                 &self.signature_keys,
-                std::slice::from_ref(&peer_key_package),
+                &config,
+                self.credential.clone(),
             )
             .map_err(MlsClientError::new)?;
-        group
-            .merge_pending_commit(&self.provider)
-            .map_err(MlsClientError::new)?;
 
-        let commit = commit.to_bytes().map_err(MlsClientError::new)?;
-        // OpenMLS exposes the Welcome as a serializable MLS message directly.
-        let welcome = welcome
-            .tls_serialize_detached()
-            .map_err(MlsClientError::new)?;
-        validate_wire_size(&commit)?;
-        validate_wire_size(&welcome)?;
+            let (commit, welcome, _) = group
+                .add_members(
+                    &self.provider,
+                    &self.signature_keys,
+                    std::slice::from_ref(&peer_key_package),
+                )
+                .map_err(MlsClientError::new)?;
+            group
+                .merge_pending_commit(&self.provider)
+                .map_err(MlsClientError::new)?;
+
+            let commit = commit.to_bytes().map_err(MlsClientError::new)?;
+            let welcome = welcome
+                .tls_serialize_detached()
+                .map_err(MlsClientError::new)?;
+            validate_wire_size(&commit)?;
+            validate_wire_size(&welcome)?;
+
+            self.persist_metadata(Some(&group))?;
+            Ok((Invitation { commit, welcome }, group))
+        })?;
 
         self.group = Some(group);
-        Ok(Invitation { commit, welcome })
+        Ok(invitation)
     }
 
     /// Join a conversation from an MLS Welcome whose inviter matches a trusted label.
     ///
-    /// `expected_inviter_identity` must come from an authenticated directory or
+    /// expected_inviter_identity must come from an authenticated directory or
     /// a user-verified contact record. OpenMLS validates the Welcome and its
     /// sender leaf; this comparison binds that verified credential label to the
     /// caller's independent expectation. This prototype does not implement the
     /// Authentication Service or the contact-verification ceremony itself.
     ///
-    /// OpenMLS consumes the one-time KeyPackage private material while staging
-    /// a Welcome. If the expected identity does not match, this client rejects
-    /// the Welcome and the corresponding KeyPackage must not be reused.
+    /// Persistent clients roll back local storage writes when the expected
+    /// inviter check fails. The in-memory test client has no transactional
+    /// storage and should discard that client after a failed staged Welcome.
     pub fn join_group(
         &mut self,
         welcome_bytes: &[u8],
@@ -217,35 +351,40 @@ impl MlsClient {
         validate_wire_size(welcome_bytes)?;
         validate_identity_label(expected_inviter_identity)?;
 
-        let welcome_message =
-            MlsMessageIn::tls_deserialize_exact(welcome_bytes).map_err(MlsClientError::new)?;
-        let welcome = match welcome_message.extract() {
-            MlsMessageBodyIn::Welcome(welcome) => welcome,
-            _ => return Err(MlsClientError::new("expected an MLS Welcome message")),
-        };
-        if welcome.ciphersuite() != CIPHERSUITE {
-            return Err(MlsClientError::new(
-                "Welcome uses an unsupported ciphersuite",
-            ));
-        }
-        let config = MlsGroupJoinConfig::builder()
-            .use_ratchet_tree_extension(true)
-            .build();
-        let staged = StagedWelcome::new_from_welcome(&self.provider, &config, welcome, None)
-            .map_err(MlsClientError::new)?;
-        let inviter_identity = staged
-            .welcome_sender()
-            .map_err(MlsClientError::new)?
-            .credential()
-            .serialized_content();
-        if inviter_identity != expected_inviter_identity {
-            return Err(MlsClientError::new(
-                "Welcome sender identity does not match the trusted expected inviter",
-            ));
-        }
-        let group = staged
-            .into_group(&self.provider)
-            .map_err(MlsClientError::new)?;
+        let group = self.with_storage_transaction(|| {
+            let welcome_message =
+                MlsMessageIn::tls_deserialize_exact(welcome_bytes).map_err(MlsClientError::new)?;
+            let welcome = match welcome_message.extract() {
+                MlsMessageBodyIn::Welcome(welcome) => welcome,
+                _ => return Err(MlsClientError::new("expected an MLS Welcome message")),
+            };
+            if welcome.ciphersuite() != CIPHERSUITE {
+                return Err(MlsClientError::new(
+                    "Welcome uses an unsupported ciphersuite",
+                ));
+            }
+            let config = MlsGroupJoinConfig::builder()
+                .use_ratchet_tree_extension(true)
+                .build();
+            let staged = StagedWelcome::new_from_welcome(&self.provider, &config, welcome, None)
+                .map_err(MlsClientError::new)?;
+            let inviter_identity = staged
+                .welcome_sender()
+                .map_err(MlsClientError::new)?
+                .credential()
+                .serialized_content();
+            if inviter_identity != expected_inviter_identity {
+                return Err(MlsClientError::new(
+                    "Welcome sender identity does not match the trusted expected inviter",
+                ));
+            }
+            let group = staged
+                .into_group(&self.provider)
+                .map_err(MlsClientError::new)?;
+            self.persist_metadata(Some(&group))?;
+            Ok(group)
+        })?;
+
         self.group = Some(group);
         Ok(())
     }
@@ -257,16 +396,15 @@ impl MlsClient {
                 "application message exceeds {MAX_APPLICATION_MESSAGE_BYTES} bytes"
             )));
         }
-        let group = self
-            .group
-            .as_mut()
-            .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?;
-        let message = group
-            .create_message(&self.provider, &self.signature_keys, plaintext)
-            .map_err(MlsClientError::new)?;
-        let bytes = message.to_bytes().map_err(MlsClientError::new)?;
-        validate_wire_size(&bytes)?;
-        Ok(bytes)
+
+        self.with_group_transaction(|group, provider, signer| {
+            let message = group
+                .create_message(provider, signer, plaintext)
+                .map_err(MlsClientError::new)?;
+            let bytes = message.to_bytes().map_err(MlsClientError::new)?;
+            validate_wire_size(&bytes)?;
+            Ok(bytes)
+        })
     }
 
     /// Authenticate and decrypt one incoming application message.
@@ -276,39 +414,39 @@ impl MlsClient {
     /// state-transition API and are not silently merged by this prototype.
     pub fn process_application_message(&mut self, bytes: &[u8]) -> Result<Vec<u8>> {
         validate_wire_size(bytes)?;
-        let group = self
-            .group
-            .as_mut()
-            .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?;
-        let message = MlsMessageIn::tls_deserialize_exact(bytes).map_err(MlsClientError::new)?;
-        let protocol_message = message
-            .try_into_protocol_message()
-            .map_err(MlsClientError::new)?;
-        if !matches!(&protocol_message, ProtocolMessage::PrivateMessage(_))
-            || protocol_message.content_type() != ContentType::Application
-        {
-            return Err(MlsClientError::new(
-                "only private MLS application messages are accepted",
-            ));
-        }
-        let processed = group
-            .process_message(&self.provider, protocol_message)
-            .map_err(MlsClientError::new)?;
 
-        match processed.into_content() {
-            ProcessedMessageContent::ApplicationMessage(message) => {
-                let plaintext = message.into_bytes();
-                if plaintext.len() > MAX_APPLICATION_MESSAGE_BYTES {
-                    return Err(MlsClientError::new(format!(
-                        "incoming application message exceeds {MAX_APPLICATION_MESSAGE_BYTES} bytes"
-                    )));
-                }
-                Ok(plaintext)
+        self.with_group_transaction(|group, provider, _signer| {
+            let message =
+                MlsMessageIn::tls_deserialize_exact(bytes).map_err(MlsClientError::new)?;
+            let protocol_message = message
+                .try_into_protocol_message()
+                .map_err(MlsClientError::new)?;
+            if !matches!(&protocol_message, ProtocolMessage::PrivateMessage(_))
+                || protocol_message.content_type() != ContentType::Application
+            {
+                return Err(MlsClientError::new(
+                    "only private MLS application messages are accepted",
+                ));
             }
-            _ => Err(MlsClientError::new(
-                "received MLS control content; private application messages only",
-            )),
-        }
+            let processed = group
+                .process_message(provider, protocol_message)
+                .map_err(MlsClientError::new)?;
+
+            match processed.into_content() {
+                ProcessedMessageContent::ApplicationMessage(message) => {
+                    let plaintext = message.into_bytes();
+                    if plaintext.len() > MAX_APPLICATION_MESSAGE_BYTES {
+                        return Err(MlsClientError::new(format!(
+                            "incoming application message exceeds {MAX_APPLICATION_MESSAGE_BYTES} bytes"
+                        )));
+                    }
+                    Ok(plaintext)
+                }
+                _ => Err(MlsClientError::new(
+                    "received MLS control content; private application messages only",
+                )),
+            }
+        })
     }
 
     /// Number of members in the active group, for diagnostics and tests.
@@ -317,6 +455,105 @@ impl MlsClient {
             .as_ref()
             .map(|group| group.members().count())
             .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))
+    }
+
+    fn with_storage_transaction<T>(&self, operation: impl FnOnce() -> Result<T>) -> Result<T> {
+        let Some(connection) = self.transaction_connection.clone() else {
+            return operation();
+        };
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(MlsClientError::new)?;
+
+        match operation() {
+            Ok(value) => {
+                transaction.commit().map_err(MlsClientError::new)?;
+                Ok(value)
+            }
+            Err(error) => {
+                drop(transaction);
+                Err(error)
+            }
+        }
+    }
+
+    fn with_group_transaction<T>(
+        &mut self,
+        operation: impl FnOnce(&mut MlsGroup, &P, &SignatureKeyPair) -> Result<T>,
+    ) -> Result<T> {
+        let Some(group_id) = self.group.as_ref().map(|group| group.group_id().clone()) else {
+            return Err(MlsClientError::new(
+                "client has not joined an MLS group",
+            ));
+        };
+
+        let Some(connection) = self.transaction_connection.clone() else {
+            let group = self
+                .group
+                .as_mut()
+                .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?;
+            return operation(group, &self.provider, &self.signature_keys);
+        };
+
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(MlsClientError::new)?;
+        let mut group = self
+            .group
+            .take()
+            .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?;
+
+        match operation(&mut group, &self.provider, &self.signature_keys) {
+            Ok(value) => match transaction.commit() {
+                Ok(()) => {
+                    self.group = Some(group);
+                    Ok(value)
+                }
+                Err(commit_error) => {
+                    let commit_error = MlsClientError::new(commit_error);
+                    self.restore_group(&group_id).map_err(|restore_error| {
+                        MlsClientError::new(format!(
+                            "{commit_error}; persisted MLS group could not be reloaded: {restore_error}"
+                        ))
+                    })?;
+                    Err(commit_error)
+                }
+            },
+            Err(operation_error) => {
+                drop(transaction);
+                self.restore_group(&group_id).map_err(|restore_error| {
+                    MlsClientError::new(format!(
+                        "{operation_error}; persisted MLS group could not be reloaded: {restore_error}"
+                    ))
+                })?;
+                Err(operation_error)
+            }
+        }
+    }
+
+    fn restore_group(&mut self, group_id: &GroupId) -> Result<()> {
+        let group = MlsGroup::load(self.provider.storage(), group_id)
+            .map_err(MlsClientError::new)?
+            .ok_or_else(|| MlsClientError::new("persisted MLS group is missing"))?;
+        self.group = Some(group);
+        Ok(())
+    }
+
+    fn persist_metadata(&self, group: Option<&MlsGroup>) -> Result<()> {
+        let Some(connection) = self.transaction_connection.as_ref() else {
+            return Ok(());
+        };
+        let group_id = group
+            .map(|group| group.group_id().tls_serialize_detached())
+            .transpose()
+            .map_err(MlsClientError::new)?;
+        let metadata = ClientMetadata {
+            schema_version: PROFILE_METADATA_SCHEMA,
+            identity: self.identity.clone(),
+            signing_public_key: self.signature_keys.to_public_vec(),
+            group_id,
+        };
+        store_client_metadata(connection, &metadata)
     }
 }
 
@@ -356,8 +593,8 @@ mod tests {
         bob.join_group(&invitation.welcome, b"alice-device-1")
             .expect("join Bob");
 
-        // Bypass the client's outbound payload cap to model an authenticated
-        // peer that sends a larger, otherwise-valid MLS application message.
+        // Bypass the outbound cap to model an authenticated peer sending a
+        // larger, otherwise-valid application message.
         let oversized = vec![0_u8; MAX_APPLICATION_MESSAGE_BYTES + 1];
         let wire_message = alice
             .group
@@ -369,5 +606,14 @@ mod tests {
             .expect("serialize oversized test message");
 
         assert!(bob.process_application_message(&wire_message).is_err());
+
+        let following = alice
+            .create_application_message(b"following authenticated message")
+            .expect("create following message");
+        assert_eq!(
+            bob.process_application_message(&following)
+                .expect("process following generation"),
+            b"following authenticated message"
+        );
     }
 }

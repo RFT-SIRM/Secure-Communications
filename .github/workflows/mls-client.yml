@@ -31,6 +31,9 @@ jobs:
     name: MLS client tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      # Fixed test-only key. Never reuse this value for a real profile.
+      SIRM_MLS_STORAGE_KEY_HEX: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
     strategy:
       fail-fast: false
       matrix:

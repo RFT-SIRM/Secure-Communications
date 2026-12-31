@@ -127,12 +127,15 @@ The untagged `main` branch contains an isolated Rust crate, `crates/sirm-mls-cli
 
 This implementation is deliberately scoped as a client-integration experiment:
 
-- it does not enable OpenMLS's `draft-ietf-mls-pq-ciphersuites` feature;
-- it does not claim PQ confidentiality or PQ authentication;
-- it validates the incoming KeyPackage signature and protocol profile before use;
+- it does not enable OpenMLS's `draft-ietf-mls-pq-ciphersuites` feature and does not claim PQ confidentiality or PQ authentication;
+- it validates incoming KeyPackage signatures and protocol constraints before use;
 - it checks credential labels against expected identity bytes supplied by the caller, but does not implement the Authentication Service or contact-verification ceremony;
-- it uses in-memory storage and has no persistent state, key backup, or recovery;
-- it does not implement the Delivery Service, offline KeyPackage publication, mailbox integration, or a complete proposal/commit authorization policy;
+- the in-memory `MlsClient::new` provider remains available for isolated tests; a separate `PersistentMlsClient` variant now uses the upstream OpenMLS SQLite storage provider, AES-256-GCM record encryption, encrypted profile metadata, transactional group-state updates, and an exclusive per-profile lock;
+- the persistent profile key is supplied through `SIRM_MLS_STORAGE_KEY_HEX`; this is a development interface, not an OS keychain or hardware-backed key store;
+- record-level encryption does not conceal SQLite schema/row keys, bind ciphertext to storage-row coordinates, detect row substitution/deletion, or detect rollback to an older database snapshot. The local database remains a trusted component;
+- no backup, restore, key rotation, key recovery, or device-loss workflow is implemented; WAL, filesystem snapshots, and copied databases may retain previous ciphertext;
+- the Rust relay adapter transports opaque MLS artifacts through the existing relay, and the CI example exercises a two-member exchange. Its administrator-provisioned mailboxes are a test harness, not an authenticated user/device enrollment service;
+- offline KeyPackage discovery, full Delivery Service behavior, complete proposal/commit authorization, and independent interoperability/security review remain open;
 - it is not part of the published `v0.2.0` tag or Zenodo archive.
 
 OpenMLS is MIT-licensed, so the pinned library is compatible with this repository's source-available distribution model. Version 0.10.0 includes upstream fixes for the October 2026 advisories GHSA-gc79-23g3-8g52, GHSA-p276-g3f3-wwgh, and GHSA-94v4-rg25-x625. This upstream remediation does not constitute an audit of this integration.
