@@ -21,7 +21,7 @@ The workflow uses read-only repository permissions, does not require secrets, ch
 
 ## Validation matrix
 
-The repository also runs a separate CodeQL Python analysis on pushes and pull requests to main, on a weekly schedule, and on manual dispatch. The CodeQL action is pinned to a full commit SHA.
+The repository runs separate CodeQL analyses for Python and Rust on pushes and pull requests to main, on a weekly schedule, and on manual dispatch. Rust analysis uses CodeQL's supported no-build mode and installs the Rust 1.94.0 toolchain with rust-analyzer. The CodeQL actions are pinned to full commit SHAs.
 
 The repository validation workflow runs on Ubuntu with Python 3.11, 3.12, 3.13, 3.14, and 3.15, plus macOS and Windows with Python 3.15. This covers the full Python-version matrix on Linux and a supported interpreter on the two other claimed desktop operating systems. For every matrix entry it:
 - installs the package from the checked-out source;
@@ -57,7 +57,7 @@ A passing unit/build run or a clean CodeQL result does not establish:
 - an independent security audit or complete coverage of all vulnerability classes;
 - safe public deployment or production readiness.
 
-The relay is a single-node transport prototype. The MLS client remains an experimental two-member implementation with ephemeral storage and no integrated Delivery Service. Independent security review and interoperability testing remain outstanding.
+The relay is a single-node transport prototype. The MLS client now has an experimental HTTP adapter and a CI-verified two-way exchange through this repository's relay, but it still lacks a complete authenticated provisioning flow, durable client state, restart recovery, and a complete Delivery Service. Independent security review and external interoperability testing remain outstanding.
 
 ## Release rule
 

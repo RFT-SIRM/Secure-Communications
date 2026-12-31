@@ -370,6 +370,14 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("  schedule:", workflow)
         self.assertIn("  workflow_dispatch:", workflow)
         self.assertIn("security-events: write", workflow)
+        self.assertIn("name: Analyze ${{ matrix.language }}", workflow)
+        self.assertIn("language: python", workflow)
+        self.assertIn("language: rust", workflow)
+        self.assertIn("build-mode: none", workflow)
+        self.assertIn(
+            "rustup toolchain install 1.94.0 --profile minimal --component rust-analyzer",
+            workflow,
+        )
         self.assertRegex(workflow, r"(?m)^permissions:\n  actions: read\n  contents: read\n  security-events: write$")
         self.assertNotIn("pull_request_target", workflow)
         self.assertNotIn("secrets.", workflow)

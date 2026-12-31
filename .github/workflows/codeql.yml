@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   analyze:
-    name: Analyze Python
+    name: Analyze ${{ matrix.language }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -28,13 +28,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [python]
-        build-mode: [none]
+        include:
+          - language: python
+            build-mode: none
+          - language: rust
+            build-mode: none
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Install Rust toolchain for CodeQL
+        if: matrix.language == 'rust'
+        shell: bash
+        run: rustup toolchain install 1.94.0 --profile minimal --component rust-analyzer
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
