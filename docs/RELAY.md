@@ -20,7 +20,7 @@ The administrator token is supplied through `SIRM_RELAY_ADMIN_TOKEN` and held in
 
 ## HTTP API
 
-All endpoints are under `/v1`. The service uses HTTP/1.1 and JSON for control responses. Message uploads use `application/octet-stream`.
+All endpoints are under `/v1`. The service uses HTTP/1.1 and JSON for control responses. Message uploads use `application/octet-stream`. Clients must use origin-form request targets; non-origin request targets, fragments, oversized query strings, and query parameters on control routes are rejected. Only the polling endpoint accepts the documented `after` and `limit` query parameters.
 
 | Method and path | Capability | Purpose |
 |---|---|---|
@@ -63,6 +63,8 @@ The sequence number orders acceptance by this relay instance. It does not establ
 
 Polling returns only unacknowledged, unexpired messages after the supplied sequence. Envelopes are Base64-encoded in the JSON response. Acknowledgement removes the envelope bytes but preserves a bounded idempotency record until its TTL expires. Repeating an acknowledgement is harmless from the client's perspective; a message that is already acknowledged returns not found.
 
+A command-line and HTTP operating guide, including mailbox creation, submission, polling, acknowledgement, revocation, storage, and deployment requirements, is available in [Operations Guide](OPERATIONS.md).
+
 ## Default resource limits
 
 | Limit | Default |
@@ -76,6 +78,7 @@ Polling returns only unacknowledged, unexpired messages after the supplied seque
 | Message and idempotency-record TTL | 7 days |
 | Mailbox TTL | 30 days |
 | Maximum poll page | 100 records |
+| Maximum query string | 2,048 characters |
 | Concurrent HTTP request handlers | 32 |
 | HTTP request read timeout | 10 seconds |
 
@@ -83,7 +86,7 @@ Acknowledged idempotency records count toward record quotas until expiry, preven
 
 ## Storage and deployment
 
-SQLite is configured for WAL journaling, full synchronous commits, foreign-key enforcement, secure deletion, and a bounded journal size. The database is created with POSIX mode `0600`; the default state directory is private. Database files, WAL/SHM sidecars, filesystem snapshots, and backups contain sensitive routing and ciphertext metadata and must be protected and expired under an operational retention policy.
+SQLite is configured for WAL journaling, full synchronous commits, foreign-key enforcement, secure deletion, and a bounded journal size. The database uses SQLite user_version 1; startup rejects unsupported future schema versions instead of opening the file with an incompatible schema. On POSIX systems, the database file must be mode `0600` and its parent directory must be mode `0700`; startup fails closed if an existing parent directory is accessible to group or other users. SQLite WAL/SHM sidecars inherit the protected database-directory boundary. Database files, WAL/SHM sidecars, filesystem snapshots, and backups contain sensitive routing and ciphertext metadata and must be protected and expired under an operational retention policy.
 
 The service binds to loopback by default. It does not provide TLS termination, a public rate-limiting layer, a multi-node deployment mode, replication, or availability guarantees. A non-loopback deployment requires an independently configured TLS-terminating reverse proxy, network restrictions, request rate limits, secure logging, monitoring, and protected backups. Do not expose the development server directly to the public Internet.
 

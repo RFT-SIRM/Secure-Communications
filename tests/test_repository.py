@@ -193,14 +193,59 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertTrue((ROOT / "src" / "sirm_relay" / "server.py").is_file())
         self.assertTrue((ROOT / "src" / "sirm_relay" / "store.py").is_file())
         relay_doc = (ROOT / "docs" / "RELAY.md").read_text(encoding="utf-8").lower()
+        operations = (ROOT / "docs" / "OPERATIONS.md").read_text(encoding="utf-8").lower()
         self.assertIn("forward secrecy", relay_doc)
+        self.assertIn("sirm-relay serve", operations)
+        self.assertIn("sirm_relay_admin_token", operations)
+        self.assertIn("sqlite-consistent backup", operations)
         self.assertIn("bearer secret", relay_doc)
         readme = README.read_text(encoding="utf-8").lower()
         self.assertIn("not included in the v0.1.0 zenodo record", readme)
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("sirm-relay --help", workflow)
+        self.assertIn("python -m pip check", workflow)
         self.assertIn("python -m unittest discover", workflow)
         self.assertIn("python -m build", workflow)
         self.assertIn("smoke-test the built wheel", workflow.lower())
+
+    def test_protocol_selection_record_does_not_claim_an_implemented_session(self) -> None:
+        decision = (ROOT / "docs" / "PROTOCOL_SELECTION.md").read_text(encoding="utf-8").lower()
+        self.assertIn("no end-to-end protocol implementation is approved", decision)
+        self.assertIn("agpl-3.0", decision)
+        self.assertIn("draft-ietf-mls-pq-ciphersuites-09", decision)
+        self.assertIn("not a published rfc", decision)
+        readme = README.read_text(encoding="utf-8")
+        self.assertIn("docs/PROTOCOL_SELECTION.md", readme)
+        release_plan = (ROOT / "docs" / "RELEASE_PLAN.md").read_text(encoding="utf-8").lower()
+        self.assertIn("experimental, single-node relay-transport release", release_plan)
+        self.assertIn("not a functional end-to-end messaging alpha", release_plan)
+
+    def test_ci_covers_supported_operating_systems(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("runs-on: ${{ matrix.os }}", workflow)
+        self.assertIn("os: ubuntu-latest", workflow)
+        self.assertIn("os: macos-latest", workflow)
+        self.assertIn("os: windows-latest", workflow)
+        self.assertGreaterEqual(workflow.count("shell: bash"), 4)
+
+    def test_codeql_workflow_is_pinned_and_minimally_scoped(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "codeql.yml").read_text(encoding="utf-8")
+        self.assertIn("  push:", workflow)
+        self.assertIn("  pull_request:", workflow)
+        self.assertIn("  schedule:", workflow)
+        self.assertIn("  workflow_dispatch:", workflow)
+        self.assertIn("security-events: write", workflow)
+        self.assertRegex(workflow, r"(?m)^permissions:\n  actions: read\n  contents: read\n  security-events: write$")
+        self.assertNotIn("pull_request_target", workflow)
+        self.assertNotIn("secrets.", workflow)
+        self.assertEqual(
+            len(re.findall(r"uses:\s+github/codeql-action/(?:init|analyze)@([0-9a-f]{40})", workflow)),
+            2,
+        )
+        self.assertRegex(
+            workflow,
+            r"uses:\s+actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        )
 
 
 if __name__ == "__main__":

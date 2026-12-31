@@ -2,7 +2,7 @@
 
 ## Status
 
-Requirements only. The project has not implemented an identity service, device enrolment, key transparency, recovery, or revocation mechanism.
+Requirements only. The project has not implemented an identity service, device enrolment, key transparency, recovery, or revocation mechanism. The concrete protocol/library decision remains open under [Protocol Selection](PROTOCOL_SELECTION.md); no identity-signature suite or root/device key hierarchy is approved for implementation.
 
 ## 1. Identity layers
 
@@ -13,7 +13,7 @@ The design must distinguish:
 - per-session and per-group keys;
 - public-key fingerprints and contact-verification state.
 
-A handle, display name, phone number, email address, or server account identifier is not a cryptographic identity proof. A fingerprint identifies key bytes; it does not establish the real-world identity of the key holder.
+A handle, display name, phone number, email address, or server account identifier is not a cryptographic identity proof. A fingerprint identifies key bytes; it does not establish the real-world identity of the key holder. The PQXDH reference design itself still relies on classical discrete-log hardness for mutual authentication; post-quantum forward secrecy must not be presented as post-quantum identity authentication.
 
 ## 2. Device key boundaries
 

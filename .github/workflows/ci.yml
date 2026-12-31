@@ -20,13 +20,23 @@ concurrency:
 
 jobs:
   repository-validation:
-    name: Repository and relay validation (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    name: Repository and relay validation (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        include:
+          - os: ubuntu-latest
+            python-version: "3.11"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: ubuntu-latest
+            python-version: "3.13"
+          - os: macos-latest
+            python-version: "3.13"
+          - os: windows-latest
+            python-version: "3.13"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,21 +49,78 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install package and build tool
+        shell: bash
         run: |
           python -m pip install .
           python -m pip install "build>=1.2,<2"
 
+      - name: Check installed console entry point
+        shell: bash
+        run: sirm-relay --help
+
+      - name: Check installed dependency consistency
+        shell: bash
+        run: python -m pip check
+
       - name: Compile source and tests
+        shell: bash
         run: python -m compileall -q src tests
 
       - name: Run repository, storage, and HTTP tests
+        shell: bash
         run: python -m unittest discover --start-directory tests --verbose
 
       - name: Build source and wheel distributions
+        shell: bash
         run: python -m build
 
-      - name: Smoke-test the built wheel
+      - name: Verify source distribution contents
+        shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/relay-wheel"
-          python -m pip install --no-deps --target "$RUNNER_TEMP/relay-wheel" dist/*.whl
-          PYTHONPATH="$RUNNER_TEMP/relay-wheel" python -m sirm_relay --help
+          python - <<'PY'
+          from pathlib import Path
+          import tarfile
+
+          archives = sorted(Path("dist").glob("*.tar.gz"))
+          if len(archives) != 1:
+              raise SystemExit(f"expected exactly one source archive, found {len(archives)}")
+          required = (
+              "LICENSE",
+              "CITATION.cff",
+              ".zenodo.json",
+              "docs/OPERATIONS.md",
+              "docs/PROTOCOL_SELECTION.md",
+              "tests/test_relay.py",
+              "tests/test_repository.py",
+              "src/sirm_relay/store.py",
+              "src/sirm_relay/server.py",
+          )
+          with tarfile.open(archives[0], "r:gz") as archive:
+              names = archive.getnames()
+          missing = [item for item in required if not any(name.endswith("/" + item) for name in names)]
+          if missing:
+              raise SystemExit("source distribution is missing: " + ", ".join(missing))
+          PY
+
+      - name: Smoke-test the built wheel
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import os
+          import subprocess
+          import sys
+          import tempfile
+
+          wheels = sorted(Path("dist").glob("*.whl"))
+          if len(wheels) != 1:
+              raise SystemExit(f"expected exactly one wheel, found {len(wheels)}")
+          with tempfile.TemporaryDirectory(prefix="sirm-relay-wheel-") as target:
+              subprocess.run(
+                  [sys.executable, "-m", "pip", "install", "--no-deps", "--target", target, str(wheels[0])],
+                  check=True,
+              )
+              env = os.environ.copy()
+              env["PYTHONPATH"] = target
+              subprocess.run([sys.executable, "-m", "sirm_relay", "--help"], env=env, check=True)
+          PY

@@ -3,6 +3,13 @@
 All notable project changes are recorded here. Dates use ISO 8601.
 
 ## [Unreleased]
+- Added a weekly and push/PR-triggered CodeQL analysis workflow for Python, pinned to a full action commit SHA with read-only repository permissions plus scoped security-events reporting.
+- Added a source distribution integrity gate that checks release-critical documentation, metadata, source, and tests are included in the archive.
+- Added explicit SQLite schema versioning and refusal to open databases with an unsupported future schema version.
+
+- Added the relay operator guide with local setup, mailbox lifecycle, binary submission/poll/ack examples, database permissions, backup, retention, and deployment boundaries.
+- Added an explicit SQLite schema version marker and fail-closed handling for unsupported future schema versions.
+- Added CI checks for the installed console entry point, dependency consistency, and required files in the source distribution.
 
 - Added the first experimental opaque-envelope relay service with SQLite-backed bounded queues.
 - Added separate administrator, writer, and reader capabilities; mailbox revocation; idempotent enqueue; polling; acknowledgement; and message expiry.

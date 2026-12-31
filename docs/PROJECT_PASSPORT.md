@@ -20,6 +20,7 @@
 | Zenodo version DOI (v0.1.0) | https://doi.org/10.5281/zenodo.25832337 |
 | Zenodo concept DOI | https://doi.org/10.5281/zenodo.25832336 |
 | Current main branch | Experimental opaque relay prototype; unreleased 0.2.0.dev0 |
+| Protocol decision record | docs/PROTOCOL_SELECTION.md (research baseline; no session runtime approved) |
 
 ## Purpose
 
@@ -42,11 +43,11 @@ These are objectives, not claims of existing functionality.
 
 ## Current contents
 
-Version 0.1.0 is the archived architecture and protocol baseline. The subsequent unreleased main-branch increment adds an experimental single-node relay for bounded opaque-envelope storage and delivery, documented in [Relay Contract](RELAY.md). Its package version is 0.2.0.dev0; it is not part of the v0.1.0 Git tag or Zenodo archive.
+Version 0.1.0 is the archived architecture and protocol baseline. The subsequent unreleased main-branch increment adds an experimental single-node relay for bounded opaque-envelope storage and delivery, documented in [Relay Contract](RELAY.md). The protocol/library evaluation is recorded in [Protocol Selection](PROTOCOL_SELECTION.md); no client session engine is integrated. The package version is 0.2.0.dev0; it is not part of the v0.1.0 Git tag or Zenodo archive.
 
 ## Current main-branch implementation
 
-The relay prototype supports temporary opaque-envelope transport with SQLite storage, separated bearer capabilities, queue limits, TTL, idempotent submission, polling, acknowledgement, and mailbox revocation. It does not implement end-to-end session cryptography, user/device identity, a ratchet, forward secrecy, post-compromise security, MLS, or media transport.
+The relay prototype supports temporary opaque-envelope transport with SQLite storage, separated bearer capabilities, queue limits, TTL, idempotent submission, polling, acknowledgement, and mailbox revocation. It does not implement end-to-end session cryptography, user/device identity, a ratchet, forward secrecy, post-compromise security, MLS, or media transport. Operational usage and deployment prerequisites are documented in [Operations Guide](OPERATIONS.md).
 
 ## Explicit non-claims
 

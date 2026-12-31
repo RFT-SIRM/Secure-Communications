@@ -7,7 +7,6 @@ import hmac
 import json
 import logging
 import re
-import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -27,6 +26,7 @@ MAILBOX_ROOT = re.compile(r"/v1/mailboxes/([0-9a-f]{32})\Z")
 ACK_PATH = re.compile(r"/v1/mailboxes/([0-9a-f]{32})/messages/([1-9][0-9]{0,18})\Z")
 MAX_AUTH_HEADER = 128
 MAX_ADMIN_BODY = 1024
+MAX_QUERY_LENGTH = 2048
 
 
 def _unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -97,6 +97,26 @@ class RelayHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         # Never log Authorization values or request bodies.
         LOG.info("client=%s response=%s", self.client_address[0], fmt.split("%")[0][:40])
+
+    def _parsed_target(self):
+        try:
+            parsed = urlsplit(self.path)
+        except ValueError:
+            self._json(400, {"error": "invalid_request_target"})
+            return None
+        if (
+            not self.path.startswith("/")
+            or self.path.startswith("//")
+            or parsed.scheme
+            or parsed.netloc
+            or parsed.fragment
+        ):
+            self._json(400, {"error": "origin_form_request_target_required"})
+            return None
+        if len(parsed.query) > MAX_QUERY_LENGTH:
+            self._json(400, {"error": "query_too_large"})
+            return None
+        return parsed
 
     def _json(self, status: int, data: dict[str, object]) -> None:
         body = json.dumps(
@@ -216,7 +236,12 @@ class RelayHandler(BaseHTTPRequestHandler):
         return int(values[0])
 
     def do_GET(self):
-        parsed = urlsplit(self.path)
+        parsed = self._parsed_target()
+        if parsed is None:
+            return
+        if parsed.path in {"/v1/health", "/v1/capabilities"} and parsed.query:
+            self._json(400, {"error": "query_not_supported"})
+            return
         if parsed.path == "/v1/health":
             try:
                 self.server.store.health_check()
@@ -265,7 +290,12 @@ class RelayHandler(BaseHTTPRequestHandler):
         )
 
     def do_POST(self):
-        parsed = urlsplit(self.path)
+        parsed = self._parsed_target()
+        if parsed is None:
+            return
+        if parsed.query:
+            self._json(400, {"error": "query_not_supported"})
+            return
         if parsed.path == "/v1/mailboxes":
             if not self._is_admin():
                 self._json(404, {"error": "not_found"})
@@ -300,12 +330,12 @@ class RelayHandler(BaseHTTPRequestHandler):
         except MailboxNotFound:
             self._json(404, {"error": "not_found"})
             return
+        keys = self.headers.get_all("Idempotency-Key", [])
+        if len(keys) != 1 or not re.fullmatch(r"[0-9a-f]{32}", keys[0]):
+            self._json(400, {"error": "single_valid_idempotency_key_required"})
+            return
         envelope = self._read_binary()
         if envelope is None:
-            return
-        keys = self.headers.get_all("Idempotency-Key", [])
-        if len(keys) != 1:
-            self._json(400, {"error": "single_idempotency_key_required"})
             return
         try:
             delivery = self.server.store.enqueue(mailbox_id, token, keys[0], envelope)
@@ -331,7 +361,12 @@ class RelayHandler(BaseHTTPRequestHandler):
         )
 
     def do_DELETE(self):
-        parsed = urlsplit(self.path)
+        parsed = self._parsed_target()
+        if parsed is None:
+            return
+        if parsed.query:
+            self._json(400, {"error": "query_not_supported"})
+            return
         root = MAILBOX_ROOT.fullmatch(parsed.path)
         if root is not None:
             if not self._is_admin():

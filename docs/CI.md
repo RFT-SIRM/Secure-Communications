@@ -6,7 +6,8 @@ CI validates both the repository baseline and the experimental relay implementat
 
 ## GitHub Actions workflow
 
-Workflow: [Repository CI](../.github/workflows/ci.yml)
+Workflow: [Repository CI](../.github/workflows/ci.yml)  
+Security analysis: [CodeQL](../.github/workflows/codeql.yml)
 
 Triggers:
 - pushes to main;
@@ -18,23 +19,27 @@ The workflow uses read-only repository permissions, does not require secrets, ch
 
 ## Validation matrix
 
-The workflow runs on Python 3.11, 3.12, and 3.13. For every matrix entry it:
+The repository also runs a separate CodeQL Python analysis on pushes and pull requests to main, on a weekly schedule, and on manual dispatch. The CodeQL action is pinned to a full commit SHA.
+
+The repository validation workflow runs on Ubuntu with Python 3.11, 3.12, and 3.13, plus macOS and Windows with Python 3.13. This covers the full Python-version matrix on Linux and a supported interpreter on the two other claimed desktop operating systems. For every matrix entry it:
 - installs the package from the checked-out source;
+- checks the installed sirm-relay console entry point and dependency consistency;
 - compiles the source and tests;
 - runs the repository, storage, and HTTP unit tests;
-- builds source and wheel distributions;
+- builds source and wheel distributions, verifies the source archive contains release-critical files;
 - installs the built wheel into an isolated target directory and checks the CLI entry point.
 
 The repository tests also validate README badges and SVG files, local documentation links, CITATION and Zenodo metadata, BUSL-1.1 parameters, Dependabot, CI permissions, action pinning, and secret/local-data ignore rules.
 
 ## What CI does not prove
 
-A passing run does not establish:
+A passing unit/build run or a clean CodeQL result does not establish:
 - end-to-end encryption or a secure session protocol;
 - cryptographic correctness, forward secrecy, or post-compromise security;
 - protocol conformance or interoperability;
 - formal verification of implementation code;
 - absence of vulnerabilities or resistance to a malicious relay;
+- an independent security audit or complete coverage of all vulnerability classes;
 - safe public deployment or production readiness.
 
 The relay is a single-node transport prototype. Independent security review and the protocol-selection and client-implementation gates remain outstanding.

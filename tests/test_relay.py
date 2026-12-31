@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from http.server import ThreadingHTTPServer
 import hashlib
 import json
 import os
 from pathlib import Path
+import socket
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -53,9 +54,27 @@ class RelayStoreTests(unittest.TestCase):
         )
         self.mailbox = self.store.create_mailbox()
 
-    def test_database_permissions_and_only_token_hashes_are_stored(self):
+    def test_database_schema_version_is_explicit(self):
+        with self.store._connect() as con:
+            self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], 1)
+
+    def test_refuses_a_newer_database_schema(self):
+        database = Path(self.tmp.name) / "future.sqlite3"
+        with sqlite3.connect(database) as con:
+            con.execute("PRAGMA user_version = 99")
         if os.name == "posix":
-            self.assertEqual(self.store.database.stat().st_mode & 0o777, 0o600)
+            database.chmod(0o600)
+        with self.assertRaisesRegex(RuntimeError, "unsupported relay database schema version"):
+            RelayStore(database, clock=self.clock)
+
+    def test_database_and_parent_directory_permissions_and_only_token_hashes_are_stored(self):
+        if os.name == "posix":
+            parent_mode = self.store.database.parent.stat().st_mode & 0o777
+            database_mode = self.store.database.stat().st_mode & 0o777
+            self.assertEqual(parent_mode & 0o077, 0)
+            self.assertEqual(parent_mode & 0o700, 0o700)
+            self.assertEqual(database_mode & 0o077, 0)
+            self.assertEqual(database_mode & 0o600, 0o600)
         with self.store._connect() as con:
             row = con.execute(
                 "SELECT writer_hash, reader_hash FROM mailboxes WHERE mailbox_id = ?",
@@ -70,6 +89,34 @@ class RelayStoreTests(unittest.TestCase):
             self.store.authorize_writer(self.mailbox.mailbox_id, self.mailbox.reader_token)
         with self.assertRaises(MailboxNotFound):
             self.store.list_messages(self.mailbox.mailbox_id, self.mailbox.writer_token)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory modes are not portable")
+    def test_refuses_database_directory_accessible_to_other_users(self):
+        shared = Path(self.tmp.name) / "shared"
+        shared.mkdir()
+        shared.chmod(0o755)
+        database = shared / "relay.sqlite3"
+        with self.assertRaises(PermissionError):
+            RelayStore(database, clock=self.clock)
+        self.assertFalse(database.exists())
+
+    def test_invalid_capability_does_not_trigger_global_expiry_cleanup(self):
+        self.clock.value += self.limits.mailbox_ttl_seconds + 1
+        with self.assertRaises(MailboxNotFound):
+            self.store.authorize_writer(self.mailbox.mailbox_id, "A" * 43)
+        with self.store._connect() as con:
+            count = con.execute(
+                "SELECT COUNT(*) FROM mailboxes WHERE mailbox_id = ?",
+                (self.mailbox.mailbox_id,),
+            ).fetchone()[0]
+        self.assertEqual(count, 1)
+        self.store.create_mailbox()
+        with self.store._connect() as con:
+            count = con.execute(
+                "SELECT COUNT(*) FROM mailboxes WHERE mailbox_id = ?",
+                (self.mailbox.mailbox_id,),
+            ).fetchone()[0]
+        self.assertEqual(count, 0)
 
     def test_send_poll_ack_and_idempotent_retry(self):
         body = b"\x00opaque\xff"
@@ -256,10 +303,51 @@ class RelayHTTPTests(unittest.TestCase):
             headers={"Authorization": f"Bearer {self.admin}"},
         )
         self.assertEqual(status, 204)
-        status, _, body = self.request(f"/v1/mailboxes/{box['mailbox_id']}/messages?after=" + "9" * 3000,
+        status, _, body = self.request(
+            f"/v1/mailboxes/{box['mailbox_id']}/messages?after=" + "9" * 3000,
             headers={"Authorization": f"Bearer {box['reader_token']}"},
         )
         self.assertEqual(status, 400)
+
+    def test_control_endpoints_reject_unexpected_query_parameters(self):
+        status, _, _ = self.request("/v1/health?probe=1")
+        self.assertEqual(status, 400)
+        status, _, _ = self.request(
+            "/v1/mailboxes?probe=1",
+            method="POST",
+            body=b"{}",
+            headers={
+                "Authorization": f"Bearer {self.admin}",
+                "Content-Type": "application/json",
+            },
+        )
+        self.assertEqual(status, 400)
+
+    def test_invalid_idempotency_key_is_rejected(self):
+        box = self.create_mailbox()
+        path = f"/v1/mailboxes/{box['mailbox_id']}/messages"
+        status, _, _ = self.request(
+            path,
+            method="POST",
+            body=b"opaque",
+            headers={
+                "Authorization": f"Bearer {box['writer_token']}",
+                "Content-Type": "application/octet-stream",
+                "Idempotency-Key": "not-a-valid-key",
+            },
+        )
+        self.assertEqual(status, 400)
+
+    def test_http_request_target_must_use_origin_form(self):
+        with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=3) as sock:
+            sock.settimeout(3)
+            sock.sendall(
+                b"GET http://127.0.0.1/v1/health HTTP/1.1\r\n"
+                b"Host: localhost\r\n"
+                b"Connection: close\r\n\r\n"
+            )
+            response = sock.recv(4096)
+        self.assertIn(b"400 Bad Request", response)
 
 
 if __name__ == "__main__":

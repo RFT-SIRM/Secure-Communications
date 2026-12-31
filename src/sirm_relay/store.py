@@ -103,6 +103,12 @@ class RelayStore:
         self.limits = limits or Limits()
         self._clock = clock
         self.database.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if os.name == "posix":
+            directory_mode = self.database.parent.stat().st_mode & 0o777
+            if directory_mode & 0o077 or directory_mode & 0o700 != 0o700:
+                raise PermissionError(
+                    f"database directory must be private (mode 0700): {self.database.parent}"
+                )
         try:
             fd = os.open(
                 self.database,
@@ -113,8 +119,10 @@ class RelayStore:
             pass
         else:
             os.close(fd)
-        if os.name == "posix" and self.database.stat().st_mode & 0o077:
-            raise PermissionError(f"database must be private (mode 0600): {self.database}")
+        if os.name == "posix":
+            database_mode = self.database.stat().st_mode & 0o777
+            if database_mode & 0o077 or database_mode & 0o600 != 0o600:
+                raise PermissionError(f"database must be private (mode 0600): {self.database}")
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
@@ -149,6 +157,11 @@ class RelayStore:
     def _initialize(self) -> None:
         con = self._connect()
         try:
+            schema_version = con.execute("PRAGMA user_version").fetchone()[0]
+            if schema_version not in (0, 1):
+                raise RuntimeError(
+                    f"unsupported relay database schema version: {schema_version}"
+                )
             con.execute("PRAGMA journal_mode = WAL")
             con.execute("PRAGMA synchronous = FULL")
             con.execute("PRAGMA journal_size_limit = 67108864")
@@ -187,6 +200,8 @@ class RelayStore:
                     ON messages(expires_at);
                 """
             )
+            if schema_version == 0:
+                con.execute("PRAGMA user_version = 1")
         finally:
             con.close()
 
@@ -218,13 +233,18 @@ class RelayStore:
         mailbox_id: str,
         token: str,
         role: str,
+        now: int,
     ) -> sqlite3.Row:
         self._check_mailbox(mailbox_id)
         digest = self._digest(token)
-        column = "writer_hash" if role == "writer" else "reader_hash"
+        columns = {"writer": "writer_hash", "reader": "reader_hash"}
+        try:
+            column = columns[role]
+        except KeyError as exc:
+            raise ValueError("unsupported mailbox capability role") from exc
         row = con.execute(
-            f"SELECT * FROM mailboxes WHERE mailbox_id = ? AND expires_at > ?",
-            (mailbox_id, self._now()),
+            "SELECT * FROM mailboxes WHERE mailbox_id = ? AND expires_at > ?",
+            (mailbox_id, now),
         ).fetchone()
         if row is None or not hmac.compare_digest(bytes(row[column]), digest):
             raise MailboxNotFound("mailbox or capability not found")
@@ -259,9 +279,10 @@ class RelayStore:
         )
 
     def authorize_writer(self, mailbox_id: str, token: str) -> None:
+        now = self._now()
         with self._transaction(write=True) as con:
-            self._prune(con, self._now())
-            self._authorized(con, mailbox_id, token, "writer")
+            self._authorized(con, mailbox_id, token, "writer", now)
+            self._prune(con, now)
 
     def enqueue(
         self,
@@ -283,8 +304,8 @@ class RelayStore:
         if now > _SQLITE_MAX - self.limits.message_ttl_seconds:
             raise RuntimeError("message expiry exceeds supported timestamp range")
         with self._transaction(write=True) as con:
+            mailbox = self._authorized(con, mailbox_id, writer_token, "writer", now)
             self._prune(con, now)
-            mailbox = self._authorized(con, mailbox_id, writer_token, "writer")
             existing = con.execute(
                 """SELECT sequence, envelope_hash, expires_at FROM messages
                    WHERE mailbox_id = ? AND idempotency_key = ?""",
@@ -347,8 +368,8 @@ class RelayStore:
             raise InvalidRequest("limit is outside the configured page-size bound")
         now = self._now()
         with self._transaction(write=True) as con:
+            self._authorized(con, mailbox_id, reader_token, "reader", now)
             self._prune(con, now)
-            self._authorized(con, mailbox_id, reader_token, "reader")
             rows = con.execute(
                 """SELECT sequence, envelope, created_at, expires_at FROM messages
                    WHERE mailbox_id = ? AND acknowledged = 0
@@ -368,8 +389,8 @@ class RelayStore:
             raise InvalidRequest("sequence must be a bounded positive integer")
         now = self._now()
         with self._transaction(write=True) as con:
+            self._authorized(con, mailbox_id, reader_token, "reader", now)
             self._prune(con, now)
-            self._authorized(con, mailbox_id, reader_token, "reader")
             cur = con.execute(
                 """UPDATE messages SET envelope = NULL, acknowledged = 1
                    WHERE mailbox_id = ? AND sequence = ? AND acknowledged = 0""",

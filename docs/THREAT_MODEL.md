@@ -94,7 +94,9 @@ The current relay source implements:
 - capability validation before accepting a message request body and constant-time digest comparison;
 - bounded envelope sizes, bounded concurrent request handlers, per-mailbox/global queue and record quotas, and message/mailbox TTL;
 - transactional sequence allocation, idempotency-key conflict detection, and administrative mailbox revocation;
-- a private local SQLite database file and strict binary request framing.
+- a private SQLite database file and private parent directory on POSIX systems;
+- strict origin-form HTTP request targets, bounded query strings, and strict binary request framing;
+- successful capability authorization before expiry cleanup or message-body processing.
 
 These controls are specific to the relay transport code. They do not authenticate the human sender, prove envelope authenticity, encrypt message content, protect an endpoint, provide a session ratchet, or prevent an operator from delaying or deleting traffic. The service has no built-in public TLS termination or per-client rate limiter; non-loopback deployment requires a separately secured TLS reverse proxy and network controls. A relay database, WAL files, snapshots, and backups remain sensitive operational data.
 

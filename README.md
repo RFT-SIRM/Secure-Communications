@@ -59,13 +59,13 @@ The detailed scope is in [Architecture](docs/ARCHITECTURE.md), [Protocol Require
 | [SIRM-Studio](https://github.com/RFT-SIRM/SIRM-Studio) | Local integration precedent | Not the remote multi-user messenger or relay |
 | Lean 4 | Formal models and proofs of explicitly stated protocol properties | A model proof does not automatically prove the deployed implementation |
 
-See [Verification Strategy](docs/VERIFICATION_STRATEGY.md) for the boundaries of each integration.
+Protocol implementation research and dependency gates are recorded in [Protocol Selection](docs/PROTOCOL_SELECTION.md). See [Verification Strategy](docs/VERIFICATION_STRATEGY.md) for the boundaries of each integration.
 
 ## Current relay implementation
 
 The `main` branch now includes an experimental, single-node relay for opaque binary envelopes. It is an unreleased development increment after the archived `v0.1.0` snapshot and is not included in the v0.1.0 Zenodo record.
 
-The implementation provides bounded SQLite storage, separate administrator/writer/reader bearer capabilities, message TTL, queue quotas, idempotent submission, polling, acknowledgement, and administrative mailbox revocation. The relay stores the binary envelope without parsing or decrypting it. The API contract and limits are recorded in [docs/RELAY.md](docs/RELAY.md).
+The implementation provides bounded SQLite storage, separate administrator/writer/reader bearer capabilities, message TTL, queue quotas, idempotent submission, polling, acknowledgement, and administrative mailbox revocation. The relay stores the binary envelope without parsing or decrypting it. The API contract and limits are recorded in [docs/RELAY.md](docs/RELAY.md); [docs/OPERATIONS.md](docs/OPERATIONS.md) explains local setup, mailbox lifecycle, request examples, storage permissions, and deployment boundaries.
 
 This is the transport foundation only. It does not implement end-to-end session encryption, key exchange, sender/device identity, a ratchet, forward secrecy, post-compromise security, MLS, or real-time media. ARITHION, SIRM-Core, SIRM-Security, and SIRM-Studio are deliberately not forced into the relay as substitutes for those missing protocol components.
 
@@ -87,14 +87,14 @@ The current implementation status and excluded guarantees are recorded in [Threa
 Next gates:
 
 1. Review the relay contract, deployment boundary, storage limits, and operational procedures.
-2. Select reviewed one-to-one session and identity components; document interoperability and downgrade behavior.
+2. Resolve the implementation and licensing gates in [Protocol Selection](docs/PROTOCOL_SELECTION.md), then select the concrete one-to-one session and identity components.
 3. Formalize critical protocol state transitions and invariants.
 4. Implement a minimal, testable 1:1 text-message vertical slice using the selected protocol.
 5. Add multi-device and group messaging only after the 1:1 protocol is independently reviewed.
 6. Add files and real-time media as separate protocol surfaces.
 7. Complete security testing and independent review before any production-readiness claim.
 
-See [CI and repository checks](docs/CI.md) for the automated validation scope and [Release Plan](docs/RELEASE_PLAN.md) for release gates.
+See [CI and repository checks](docs/CI.md) for the automated validation scope and [Release Plan](docs/RELEASE_PLAN.md) for release gates. The 0.2.0 candidate is transport-only; it is not the functional end-to-end messaging alpha.
 
 ## Citation and archival record
 
