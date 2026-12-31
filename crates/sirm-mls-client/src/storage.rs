@@ -250,6 +250,85 @@ impl OpenMlsProviderTrait for SqliteMlsProvider {
     }
 }
 
+fn prepare_private_directory(path: &Path) -> io::Result<()> {
+    let existed = match fs::symlink_metadata(path) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "MLS profile path must be a real directory, not a symlink",
+                ));
+            }
+            true
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error),
+    };
+
+    if !existed {
+        fs::create_dir_all(path)?;
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if !existed {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+        }
+        let metadata = fs::symlink_metadata(path)?;
+        if metadata.permissions().mode() & 0o777 != 0o700 {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "MLS profile directory must have POSIX mode 0700",
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn prepare_private_file(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) => {
+            validate_private_file_metadata(&metadata)?;
+            Ok(false)
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let file = options.open(path)?;
+            file.sync_all()?;
+            Ok(true)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn validate_private_file_metadata(metadata: &fs::Metadata) -> io::Result<()> {
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "MLS profile file path must be a regular file, not a symlink",
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o777 != 0o600 {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "MLS profile file must have POSIX mode 0600",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn store_client_metadata(
     connection: &Connection,
     metadata: &ClientMetadata,
@@ -341,7 +420,7 @@ mod tests {
 
     #[test]
     fn sqlite_codec_is_deterministic_for_storage_keys_and_values() {
-        let value = ("openmls-storage-key", vec![1_u8, 2, 3, 5, 8, 13]);
+        let value = ("openmls-storage-key".to_owned(), vec![1_u8, 2, 3, 5, 8, 13]);
         let first = SqliteJsonCodec::to_vec(&value).expect("serialize value");
         let second = SqliteJsonCodec::to_vec(&value).expect("serialize same value again");
         assert_eq!(first, second);
