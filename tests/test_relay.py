@@ -287,13 +287,13 @@ class RelayHTTPTests(unittest.TestCase):
             with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=3) as sock:
                 sock.settimeout(2)
                 request = (
-                    f"POST {path} HTTP/1.1\\r\\n"
-                    "Host: localhost\\r\\n"
-                    f"Authorization: Bearer {box['writer_token']}\\r\\n"
-                    "Content-Type: application/octet-stream\\r\\n"
-                    f"Idempotency-Key: {'ab' * 16}\\r\\n"
-                    "Content-Length: 100\\r\\n"
-                    "Connection: close\\r\\n\\r\\n"
+                    f"POST {path} HTTP/1.1\r\n"
+                    "Host: localhost\r\n"
+                    f"Authorization: Bearer {box['writer_token']}\r\n"
+                    "Content-Type: application/octet-stream\r\n"
+                    f"Idempotency-Key: {'ab' * 16}\r\n"
+                    "Content-Length: 100\r\n"
+                    "Connection: close\r\n\r\n"
                 ).encode("ascii")
                 sock.sendall(request + b"a")
                 started = time.monotonic()
