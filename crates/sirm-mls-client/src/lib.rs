@@ -15,8 +15,7 @@ use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_traits::OpenMlsProvider;
 
 /// The classical RFC 9420 mandatory-to-implement X25519 ciphersuite.
-pub const CIPHERSUITE: Ciphersuite =
-    Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
 
 /// Matches the relay's maximum opaque-envelope size.
 pub const MAX_MLS_MESSAGE_BYTES: usize = 256 * 1024;
@@ -128,22 +127,29 @@ impl MlsClient {
         expected_peer_identity: &[u8],
     ) -> Result<Invitation> {
         if self.group.is_some() {
-            return Err(MlsClientError::new("client already belongs to an MLS group"));
+            return Err(MlsClientError::new(
+                "client already belongs to an MLS group",
+            ));
         }
         validate_wire_size(key_package)?;
         validate_identity_label(expected_peer_identity)?;
 
         // Parse into OpenMLS's untrusted input type, then validate the signature,
         // protocol version, and ciphersuite before using the KeyPackage.
-        let peer_key_package_in = KeyPackageIn::tls_deserialize_exact(key_package)
-            .map_err(MlsClientError::new)?;
+        let peer_key_package_in =
+            KeyPackageIn::tls_deserialize_exact(key_package).map_err(MlsClientError::new)?;
         let peer_key_package = peer_key_package_in
             .validate(self.provider.crypto(), ProtocolVersion::Mls10)
             .map_err(MlsClientError::new)?;
         if peer_key_package.ciphersuite() != CIPHERSUITE {
-            return Err(MlsClientError::new("peer KeyPackage uses an unsupported ciphersuite"));
+            return Err(MlsClientError::new(
+                "peer KeyPackage uses an unsupported ciphersuite",
+            ));
         }
-        if peer_key_package.leaf_node().credential().serialized_content()
+        if peer_key_package
+            .leaf_node()
+            .credential()
+            .serialized_content()
             != expected_peer_identity
         {
             return Err(MlsClientError::new(
@@ -175,7 +181,9 @@ impl MlsClient {
 
         let commit = commit.to_bytes().map_err(MlsClientError::new)?;
         // OpenMLS exposes the Welcome as a serializable MLS message directly.
-        let welcome = welcome.tls_serialize_detached().map_err(MlsClientError::new)?;
+        let welcome = welcome
+            .tls_serialize_detached()
+            .map_err(MlsClientError::new)?;
         validate_wire_size(&commit)?;
         validate_wire_size(&welcome)?;
 
@@ -200,13 +208,15 @@ impl MlsClient {
         expected_inviter_identity: &[u8],
     ) -> Result<()> {
         if self.group.is_some() {
-            return Err(MlsClientError::new("client already belongs to an MLS group"));
+            return Err(MlsClientError::new(
+                "client already belongs to an MLS group",
+            ));
         }
         validate_wire_size(welcome_bytes)?;
         validate_identity_label(expected_inviter_identity)?;
 
-        let welcome_message = MlsMessageIn::tls_deserialize_exact(welcome_bytes)
-            .map_err(MlsClientError::new)?;
+        let welcome_message =
+            MlsMessageIn::tls_deserialize_exact(welcome_bytes).map_err(MlsClientError::new)?;
         let welcome = welcome_message
             .into_welcome()
             .map_err(MlsClientError::new)?;
@@ -267,8 +277,7 @@ impl MlsClient {
             .group
             .as_mut()
             .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?;
-        let message = MlsMessageIn::tls_deserialize_exact(bytes)
-            .map_err(MlsClientError::new)?;
+        let message = MlsMessageIn::tls_deserialize_exact(bytes).map_err(MlsClientError::new)?;
         let protocol_message = message
             .try_into_protocol_message()
             .map_err(MlsClientError::new)?;

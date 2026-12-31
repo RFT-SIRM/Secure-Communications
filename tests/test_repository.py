@@ -311,7 +311,7 @@ class RepositoryStructureTests(unittest.TestCase):
 
     def test_protocol_selection_record_does_not_claim_an_implemented_session(self) -> None:
         decision = (ROOT / "docs" / "PROTOCOL_SELECTION.md").read_text(encoding="utf-8").lower()
-        self.assertIn("no end-to-end protocol implementation is approved", decision)
+        self.assertIn("no production end-to-end protocol implementation is approved", decision)
         self.assertIn("agpl-3.0", decision)
         self.assertIn("draft-ietf-mls-pq-ciphersuites-09", decision)
         self.assertIn("not a published rfc", decision)

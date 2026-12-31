@@ -73,7 +73,10 @@ fn replayed_application_message_is_rejected() {
     let later = alice
         .create_application_message(b"next generation")
         .expect("encrypt following message");
-    assert_eq!(bob.process_application_message(&later).unwrap(), b"next generation");
+    assert_eq!(
+        bob.process_application_message(&later).unwrap(),
+        b"next generation"
+    );
 }
 
 #[test]
@@ -82,7 +85,9 @@ fn message_and_identity_bounds_are_enforced_before_protocol_processing() {
     assert!(MlsClient::new(&vec![b'a'; 129]).is_err());
 
     let mut alice = MlsClient::new(b"alice").unwrap();
-    assert!(alice.process_application_message(b"not-an-mls-message").is_err());
+    assert!(alice
+        .process_application_message(b"not-an-mls-message")
+        .is_err());
     assert!(alice
         .create_application_message(&vec![0; MAX_APPLICATION_MESSAGE_BYTES + 1])
         .is_err());
