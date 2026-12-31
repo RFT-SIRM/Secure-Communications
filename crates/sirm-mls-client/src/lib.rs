@@ -367,9 +367,16 @@ where
             let config = MlsGroupJoinConfig::builder()
                 .use_ratchet_tree_extension(true)
                 .build();
-            StagedWelcome::new_from_welcome(&self.provider, &config, welcome, None)
-                .map_err(MlsClientError::new)
+            // The pinned OpenMLS staging path can consume the one-time
+            // KeyPackage before all Welcome checks finish. Return the staging
+            // result as a value so the SQLite transaction commits that
+            // consumption even when staging itself reports an error.
+            Ok(
+                StagedWelcome::new_from_welcome(&self.provider, &config, welcome, None)
+                    .map_err(MlsClientError::new),
+            )
         })?;
+        let staged = staged?;
 
         let inviter_identity = staged
             .welcome_sender()
@@ -477,10 +484,12 @@ where
                 transaction.commit().map_err(MlsClientError::new)?;
                 Ok(value)
             }
-            Err(error) => {
-                drop(transaction);
-                Err(error)
-            }
+            Err(error) => match transaction.rollback() {
+                Ok(()) => Err(error),
+                Err(rollback_error) => Err(MlsClientError::new(format!(
+                    "{error}; MLS storage rollback failed: {rollback_error}"
+                ))),
+            },
         }
     }
 
@@ -525,13 +534,20 @@ where
                 }
             },
             Err(operation_error) => {
-                drop(transaction);
-                self.restore_group(&group_id).map_err(|restore_error| {
-                    MlsClientError::new(format!(
+                let rollback_result = transaction.rollback();
+                let restore_result = self.restore_group(&group_id);
+                match (rollback_result, restore_result) {
+                    (Ok(()), Ok(())) => Err(operation_error),
+                    (Err(rollback_error), Ok(())) => Err(MlsClientError::new(format!(
+                        "{operation_error}; MLS group-state rollback failed: {rollback_error}"
+                    ))),
+                    (Ok(()), Err(restore_error)) => Err(MlsClientError::new(format!(
                         "{operation_error}; persisted MLS group could not be reloaded: {restore_error}"
-                    ))
-                })?;
-                Err(operation_error)
+                    ))),
+                    (Err(rollback_error), Err(restore_error)) => Err(MlsClientError::new(format!(
+                        "{operation_error}; MLS group-state rollback failed: {rollback_error}; persisted group reload failed: {restore_error}"
+                    ))),
+                }
             }
         }
     }
