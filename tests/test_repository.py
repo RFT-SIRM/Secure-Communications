@@ -376,7 +376,7 @@ class RepositoryStructureTests(unittest.TestCase):
         passport = (ROOT / "docs" / "PROJECT_PASSPORT.md").read_text(encoding="utf-8").lower()
         self.assertIn("two-member mls client", passport)
         self.assertIn("encrypted persistent sqlite profiles", passport)
-        self.assertIn("SIRM_MLS_STORAGE_KEY_HEX", docs)
+        self.assertIn("sirm_mls_storage_key_hex", docs)
         self.assertIn("not part of the v0.2.0 archive", passport)
 
     def test_protocol_selection_record_does_not_claim_an_implemented_session(self) -> None:
