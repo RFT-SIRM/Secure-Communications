@@ -85,6 +85,11 @@ impl MailboxCredentials {
         validate_hex_identifier(&mailbox_id, "mailbox ID")?;
         validate_token(writer_token.as_str(), "writer token")?;
         validate_token(reader_token.as_str(), "reader token")?;
+        if writer_token.as_str() == reader_token.as_str() {
+            return Err(RelayClientError::new(
+                "writer and reader capabilities must use distinct tokens",
+            ));
+        }
 
         Ok(Self {
             mailbox_id,
@@ -587,7 +592,13 @@ mod tests {
         assert!(MailboxCredentials::from_parts(
             "0123456789abcdef0123456789abcdef",
             "short",
-            reader_token
+            reader_token.clone()
+        )
+        .is_err());
+        assert!(MailboxCredentials::from_parts(
+            "0123456789abcdef0123456789abcdef",
+            writer_token.clone(),
+            writer_token
         )
         .is_err());
     }

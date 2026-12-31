@@ -4,6 +4,7 @@ use sirm_mls_client::{
     relay::{MailboxReader, ReceivedEnvelope, RelayClient},
     MlsClient,
 };
+use zeroize::Zeroizing;
 
 fn receive_one(
     relay: &RelayClient,
@@ -19,14 +20,14 @@ fn receive_one(
 
 fn main() -> Result<(), Box<dyn Error>> {
     let relay_url = std::env::var("SIRM_RELAY_URL")?;
-    let admin_token = std::env::var("SIRM_RELAY_ADMIN_TOKEN")?;
+    let admin_token = Zeroizing::new(std::env::var("SIRM_RELAY_ADMIN_TOKEN")?);
     let relay = RelayClient::new(&relay_url)?;
 
     // The local integration harness provisions mailboxes. A real device must
     // receive only its required capability through a separately trusted flow.
-    let alice_credentials = relay.create_mailbox(&admin_token)?;
+    let alice_credentials = relay.create_mailbox(admin_token.as_str())?;
     let (alice_writer, alice_reader) = alice_credentials.into_capabilities();
-    let bob_credentials = relay.create_mailbox(&admin_token)?;
+    let bob_credentials = relay.create_mailbox(admin_token.as_str())?;
     let (bob_writer, bob_reader) = bob_credentials.into_capabilities();
 
     let mut alice = MlsClient::new(b"alice-device-1")?;
