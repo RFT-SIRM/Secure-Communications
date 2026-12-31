@@ -1,0 +1,87 @@
+use std::error::Error;
+
+use sirm_mls_client::{
+    relay::{MailboxReader, RelayClient, ReceivedEnvelope},
+    MlsClient,
+};
+
+fn receive_one(
+    relay: &RelayClient,
+    mailbox: &MailboxReader,
+    after: u64,
+) -> Result<ReceivedEnvelope, Box<dyn Error>> {
+    relay
+        .poll(mailbox, after, 1)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| std::io::Error::other("expected one relay envelope").into())
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let relay_url = std::env::var("SIRM_RELAY_URL")?;
+    let admin_token = std::env::var("SIRM_RELAY_ADMIN_TOKEN")?;
+    let relay = RelayClient::new(&relay_url)?;
+
+    // The local integration harness provisions mailboxes. A real device must
+    // receive only its required capability through a separately trusted flow.
+    let alice_credentials = relay.create_mailbox(&admin_token)?;
+    let (alice_writer, alice_reader) = alice_credentials.into_capabilities();
+    let bob_credentials = relay.create_mailbox(&admin_token)?;
+    let (bob_writer, bob_reader) = bob_credentials.into_capabilities();
+
+    let mut alice = MlsClient::new(b"alice-device-1")?;
+    let mut bob = MlsClient::new(b"bob-device-1")?;
+
+    // Bob's signed public KeyPackage is carried as an opaque relay envelope.
+    let bob_key_package = bob.create_key_package()?;
+    relay.send_envelope(
+        &alice_writer,
+        &bob_key_package,
+        "00000000000000000000000000000001",
+    )?;
+    let received_key_package = receive_one(&relay, &alice_reader, 0)?;
+    let invitation =
+        alice.create_group_and_invite(&received_key_package.envelope, b"bob-device-1")?;
+    relay.acknowledge(&alice_reader, received_key_package.sequence)?;
+
+    // Welcome establishes Bob's initial group state. The creator has already
+    // merged the initial Commit locally; there are no older members to update.
+    relay.send_envelope(
+        &bob_writer,
+        &invitation.welcome,
+        "00000000000000000000000000000002",
+    )?;
+    let received_welcome = receive_one(&relay, &bob_reader, 0)?;
+    bob.join_group(&received_welcome.envelope, b"alice-device-1")?;
+    relay.acknowledge(&bob_reader, received_welcome.sequence)?;
+
+    // Application messages are MLS-encrypted before they reach the relay.
+    let alice_ciphertext = alice.create_application_message(b"Hello from Alice")?;
+    relay.send_envelope(
+        &bob_writer,
+        &alice_ciphertext,
+        "00000000000000000000000000000003",
+    )?;
+    let received_alice_message = receive_one(&relay, &bob_reader, received_welcome.sequence)?;
+    let bob_plaintext = bob.process_application_message(&received_alice_message.envelope)?;
+    if bob_plaintext != b"Hello from Alice" {
+        return Err(std::io::Error::other("Alice-to-Bob plaintext mismatch").into());
+    }
+    relay.acknowledge(&bob_reader, received_alice_message.sequence)?;
+
+    let bob_ciphertext = bob.create_application_message(b"Hello from Bob")?;
+    relay.send_envelope(
+        &alice_writer,
+        &bob_ciphertext,
+        "00000000000000000000000000000004",
+    )?;
+    let received_bob_message = receive_one(&relay, &alice_reader, received_key_package.sequence)?;
+    let alice_plaintext = alice.process_application_message(&received_bob_message.envelope)?;
+    if alice_plaintext != b"Hello from Bob" {
+        return Err(std::io::Error::other("Bob-to-Alice plaintext mismatch").into());
+    }
+    relay.acknowledge(&alice_reader, received_bob_message.sequence)?;
+
+    println!("Relay-backed MLS exchange succeeded in both directions.");
+    Ok(())
+}

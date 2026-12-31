@@ -123,7 +123,7 @@ A later functional messaging alpha requires an approved implementation profile, 
 
 ## 7. Post-v0.2.0 MLS client experiment
 
-The untagged `main` branch contains an isolated Rust crate, `crates/sirm-mls-client`, using OpenMLS 0.10.0. It demonstrates an experimental two-member RFC 9420 group with the classical MTI ciphersuite `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`.
+The untagged `main` branch contains an isolated Rust crate, `crates/sirm-mls-client`, using OpenMLS 0.10.0. It demonstrates an experimental two-member RFC 9420 group with the classical MTI ciphersuite `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519` and a bounded HTTP adapter that carries opaque MLS messages through the existing relay.
 
 This implementation is deliberately scoped as a client-integration experiment:
 

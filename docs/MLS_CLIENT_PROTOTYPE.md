@@ -4,7 +4,7 @@
 
 This post-v0.2.0 development increment introduces an isolated, standards-based client-side MLS prototype. It is a standalone Rust crate at `crates/sirm-mls-client`, built on OpenMLS 0.10.0 and the MLS protocol specified by RFC 9420. It demonstrates end-to-end protected application messages inside a two-member MLS group, but it does not yet constitute the approved one-to-one Signal/PQXDH session profile or a complete messaging client.
 
-The prototype creates a two-member MLS group, validates the incoming KeyPackage signature and protocol profile, checks the peer's credential label against an independently supplied expected identity, stages and checks the Welcome sender credential, and encrypts/authenticates application messages in both directions. The message bytes fit the relay's existing opaque-envelope boundary, but this increment does not yet implement HTTP delivery, mailbox provisioning, offline KeyPackage publication, durable client state, or a full client application. It is a bounded implementation experiment, not a change to the final one-to-one protocol decision recorded in [Protocol Selection](PROTOCOL_SELECTION.md).
+The prototype creates a two-member MLS group, validates the incoming KeyPackage signature and protocol profile, checks the peer's credential label against an independently supplied expected identity, stages and checks the Welcome sender credential, and encrypts/authenticates application messages in both directions. A separate bounded Rust HTTP adapter now submits and polls opaque envelopes through the existing relay. The CI integration example sends the KeyPackage, Welcome, and both encrypted application messages through a locally started instance of the actual Python relay. It does not yet provide trusted mailbox provisioning, offline KeyPackage discovery, durable client state, or a full client application. This is an implementation increment, not a change to the final one-to-one protocol decision recorded in [Protocol Selection](PROTOCOL_SELECTION.md).
 
 This is experimental code. It is not a functional messenger, a production-ready E2EE client, or an independently audited integration.
 
@@ -54,9 +54,11 @@ OpenMLS treats its `StorageProvider` as trusted. Its forward-secrecy model depen
 
 This increment accepts application messages and handles the initial Welcome flow. It does not expose a complete proposal/commit authorization state machine, device add/remove/revocation, multi-device recovery, group policy, or conversation lifecycle. Control messages are not silently auto-approved by the application layer.
 
-### Relay integration remains a separate task
+### Relay integration and mailbox capabilities
 
-The existing Python relay can carry opaque MLS bytes, but a production delivery service still needs authenticated KeyPackage publication/consumption, correct routing of Commit and Welcome messages, mailbox provisioning, replay/expiry policy, message acknowledgements, and restart-safe client state. The relay's writer/reader capabilities remain transport access tokens, not MLS credentials.
+The Rust adapter now implements the relay's existing HTTP contract for opaque submission, polling, acknowledgement, and administrator mailbox revocation. It uses HTTPS for non-loopback endpoints, accepts plaintext HTTP only on loopback, disables redirects, bounds time and response size, and redacts/zeroizes its in-memory mailbox bearer capabilities. Writer and reader permissions are separate non-Clone types. The CI example provisions two mailboxes with the relay administrator token as a test harness and demonstrates an end-to-end MLS exchange through those mailboxes.
+
+This is not a production enrolment flow. In a real deployment, mailbox capabilities must be delivered to each device through a separate authenticated setup; the relay's writer/reader capabilities are transport access controls, not MLS credentials or proof of identity. Offline KeyPackage discovery, durable credential storage, retry scheduling, mailbox rotation/revocation policy, and restart-safe protocol state remain open implementation gates.
 
 ## Reproduction
 
@@ -67,7 +69,7 @@ With Rust 1.94.0 installed:
     cargo test --workspace --all-targets
     cargo run --package sirm-mls-client --example two_party
 
-The runnable example creates two independent in-memory clients, exchanges a Welcome, and prints one decrypted application message in each direction. It runs locally in one process; it does not exercise a network or relay connection.
+The in-process example creates two independent in-memory clients and checks private application messages in both directions. To run the relay-backed integration example, start the local relay and provide SIRM_RELAY_URL and SIRM_RELAY_ADMIN_TOKEN to cargo run --package sirm-mls-client --example relay_two_party. That example provisions two test mailboxes and verifies a full two-way MLS exchange through HTTP. Its mailbox setup is a test harness, not a secure device-enrolment ceremony.
 
 The root `rust-toolchain.toml` pins the documented minimum toolchain. The workflow at `../.github/workflows/mls-client.yml` runs the same checks on the supported CI operating systems.
 

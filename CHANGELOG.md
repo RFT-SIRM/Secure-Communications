@@ -4,6 +4,9 @@ All notable project changes are recorded here. Dates use ISO 8601.
 
 ## [Unreleased]
 
+- Added a bounded Rust HTTP client for the opaque relay with loopback-only plaintext HTTP, HTTPS support, redirect suppression, request timeouts, response-size limits, strict capability and idempotency validation, and zeroizing mailbox token storage.
+- Separated mailbox writer and reader capabilities into non-Clone types and added explicit administrator mailbox revocation support.
+- Added a relay-backed two-member MLS example that carries a signed KeyPackage, Welcome, and bidirectional encrypted application messages through the actual Python relay; CI runs the exchange end to end on Ubuntu.
 - Added an isolated two-member MLS client prototype using OpenMLS 0.10.0 and the classical RFC 9420 MTI ciphersuite, with a runnable two-party example.
 - Added strict KeyPackage parsing and cryptographic validation, expected peer/inviter credential-label checks, bounded MLS wire and bidirectional application payload sizes, and tests for inbound oversize rejection, tampering, replay, identity mismatch, public control-message rejection, and two-way application-message exchange.
 - Added Rust formatting, Clippy, and test workflows for Ubuntu, Windows, and macOS; documented the prototype's non-PQ profile and its identity, persistence, and Delivery Service boundaries.

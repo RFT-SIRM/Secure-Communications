@@ -65,3 +65,42 @@ jobs:
       - name: Run two-member MLS example
         shell: bash
         run: cargo run --package sirm-mls-client --example two_party
+
+      - name: Set up Python for local relay integration
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install local relay package
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: python -m pip install .
+
+      - name: Run relay-backed MLS exchange
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          export SIRM_RELAY_ADMIN_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          echo "::add-mask::$SIRM_RELAY_ADMIN_TOKEN"
+          sirm-relay serve --host 127.0.0.1 --port 8780 > "$RUNNER_TEMP/sirm-relay.log" 2>&1 &
+          relay_pid=$!
+          cleanup() { kill "$relay_pid" 2>/dev/null || true; wait "$relay_pid" 2>/dev/null || true; }
+          trap cleanup EXIT
+
+          python - <<'PY'
+          import time
+          import urllib.request
+
+          for _ in range(50):
+              try:
+                  with urllib.request.urlopen("http://127.0.0.1:8780/v1/health", timeout=1) as response:
+                      if response.status == 200:
+                          break
+              except Exception:
+                  time.sleep(0.2)
+          else:
+              raise SystemExit("local relay did not become healthy")
+          PY
+
+          SIRM_RELAY_URL=http://127.0.0.1:8780 cargo run --package sirm-mls-client --example relay_two_party

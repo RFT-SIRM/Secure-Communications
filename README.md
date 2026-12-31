@@ -72,9 +72,9 @@ The relay remains transport infrastructure only. It does not itself implement en
 
 ## Experimental client-side MLS prototype
 
-The current `main` branch contains a separate Rust crate, [`sirm-mls-client`](crates/sirm-mls-client), that demonstrates a two-member client-side MLS group using OpenMLS 0.10.0 and the classical RFC 9420 MTI ciphersuite. The prototype validates signed KeyPackages, checks credential labels and the selected ciphersuite against expected values supplied by the calling application, processes Welcome messages, and exchanges authenticated private application payloads.
+The current `main` branch contains a separate Rust crate, [`sirm-mls-client`](crates/sirm-mls-client), that demonstrates a two-member client-side MLS group using OpenMLS 0.10.0 and the classical RFC 9420 MTI ciphersuite. The client validates signed KeyPackages, checks credential labels and the selected ciphersuite against expected values supplied by the calling application, processes Welcome messages, and exchanges authenticated private application payloads. A bounded HTTP adapter now carries those opaque MLS artifacts through the existing relay; a CI integration example verifies the complete two-way round trip against the actual Python relay.
 
-This is an experimental implementation slice, not a released feature. It is not post-quantum, does not replace the one-to-one Signal/PQXDH protocol evaluation, and does not provide a complete Authentication Service, persistent key store, offline Delivery Service, membership lifecycle, or production-ready client. Its exact scope and reproduction steps are in [MLS Client Prototype](docs/MLS_CLIENT_PROTOTYPE.md). It is not part of the published `v0.2.0` tag or Zenodo archive.
+This remains an experimental implementation slice, not a released feature. It is not post-quantum, does not replace the one-to-one Signal/PQXDH protocol evaluation, and does not provide authenticated mailbox provisioning, persistent client state, restart-safe key material, a complete membership lifecycle, or a production-ready client. Its exact scope and limits are in [MLS Client Prototype](docs/MLS_CLIENT_PROTOTYPE.md). It is not part of the published `v0.2.0` tag or Zenodo archive.
 
 ## Security boundaries
 

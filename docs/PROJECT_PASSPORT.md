@@ -13,8 +13,8 @@
 | Project type | Research and software engineering |
 | Public status | Public repository |
 | Version | 0.2.0 (published release; 2026-12-31) |
-| Current stage | Published v0.2.0 relay; experimental two-member MLS client prototype on main |
-| Maturity | Experimental relay plus two-member MLS prototype; no independent integration audit |
+| Current stage | Published v0.2.0 relay; experimental two-member MLS client and relay HTTP adapter on main |
+| Maturity | Experimental relay and relay-backed two-member MLS integration; persistent identity/state and independent integration audit remain open |
 | Initial documentation baseline | 31 December 2026 |
 | License | BUSL-1.1; see the complete LICENSE file |
 | Zenodo version DOI (v0.1.0) | https://doi.org/10.5281/zenodo.25832337 |

@@ -4,10 +4,15 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.94.0"
 license = "BUSL-1.1"
-description = "Experimental two-member MLS client prototype for RFT-SIRM Secure Communications"
+description = "Experimental two-member MLS client and opaque relay transport adapter for RFT-SIRM Secure Communications"
 
 [dependencies]
+base64 = "=0.23.1"
 openmls = { version = "=0.10.0" }
 openmls_basic_credential = { version = "=0.7.0" }
 openmls_rust_crypto = { version = "=0.7.0" }
 openmls_traits = { version = "=0.7.0" }
+serde_json = "=1.0.158"
+ureq = { version = "=3.6.1", default-features = false, features = ["rustls"] }
+url = "=2.5.9"
+zeroize = "=1.9.2"
