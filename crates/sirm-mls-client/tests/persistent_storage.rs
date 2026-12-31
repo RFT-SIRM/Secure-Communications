@@ -59,10 +59,10 @@ fn persistent_profiles_resume_group_state_and_ratchets_after_restart() {
     let alice_directory = TestDirectory::new();
     let bob_directory = TestDirectory::new();
 
-    let mut alice = open_profile(&alice_directory, b"alice-device-1")
-        .expect("create persistent Alice profile");
-    let mut bob = open_profile(&bob_directory, b"bob-device-1")
-        .expect("create persistent Bob profile");
+    let mut alice =
+        open_profile(&alice_directory, b"alice-device-1").expect("create persistent Alice profile");
+    let mut bob =
+        open_profile(&bob_directory, b"bob-device-1").expect("create persistent Bob profile");
 
     let bob_key_package = bob.create_key_package().expect("create Bob KeyPackage");
     let invitation = alice
@@ -96,10 +96,9 @@ fn persistent_profiles_resume_group_state_and_ratchets_after_restart() {
     drop(alice);
     drop(bob);
 
-    let mut alice = open_profile(&alice_directory, b"alice-device-1")
-        .expect("reopen Alice profile");
-    let mut bob = open_profile(&bob_directory, b"bob-device-1")
-        .expect("reopen Bob profile");
+    let mut alice =
+        open_profile(&alice_directory, b"alice-device-1").expect("reopen Alice profile");
+    let mut bob = open_profile(&bob_directory, b"bob-device-1").expect("reopen Bob profile");
 
     assert_eq!(alice.member_count().expect("restored Alice group"), 2);
     assert_eq!(bob.member_count().expect("restored Bob group"), 2);
@@ -134,10 +133,9 @@ fn rejected_welcome_consumes_one_time_key_package() {
     let alice_directory = TestDirectory::new();
     let bob_directory = TestDirectory::new();
 
-    let mut alice = open_profile(&alice_directory, b"alice-device-1")
-        .expect("create Alice profile");
-    let mut bob = open_profile(&bob_directory, b"bob-device-1")
-        .expect("create Bob profile");
+    let mut alice =
+        open_profile(&alice_directory, b"alice-device-1").expect("create Alice profile");
+    let mut bob = open_profile(&bob_directory, b"bob-device-1").expect("create Bob profile");
 
     let bob_key_package = bob.create_key_package().expect("create Bob KeyPackage");
     let invitation = alice
@@ -159,12 +157,12 @@ fn rejected_welcome_consumes_one_time_key_package() {
 #[test]
 fn persistent_profile_rejects_identity_substitution() {
     let directory = TestDirectory::new();
-    let client = open_profile(&directory, b"alice-device-1")
-        .expect("create Alice profile");
+    let client = open_profile(&directory, b"alice-device-1").expect("create Alice profile");
     drop(client);
 
     assert!(
-        PersistentMlsClient::open_with_key(directory.path(), b"other-device", &TEST_STORAGE_KEY).is_err(),
+        PersistentMlsClient::open_with_key(directory.path(), b"other-device", &TEST_STORAGE_KEY)
+            .is_err(),
         "an existing encrypted profile must remain bound to its original credential label"
     );
 }
@@ -172,8 +170,7 @@ fn persistent_profile_rejects_identity_substitution() {
 #[test]
 fn profile_lock_prevents_concurrent_open() {
     let directory = TestDirectory::new();
-    let first =
-        open_profile(&directory, b"locked-device").expect("open first client");
+    let first = open_profile(&directory, b"locked-device").expect("open first client");
 
     assert!(
         open_profile(&directory, b"locked-device").is_err(),
@@ -185,7 +182,6 @@ fn profile_lock_prevents_concurrent_open() {
         .expect("profile lock must be released when the client closes");
     drop(reopened);
 }
-
 
 #[test]
 fn persistent_database_is_encrypted_at_rest_and_requires_the_correct_key() {
@@ -224,8 +220,8 @@ fn persistent_profile_uses_private_posix_permissions() {
     use std::os::unix::fs::PermissionsExt;
 
     let directory = TestDirectory::new();
-    let client = open_profile(&directory, b"permissions-test-device")
-        .expect("create persistent profile");
+    let client =
+        open_profile(&directory, b"permissions-test-device").expect("create persistent profile");
     drop(client);
 
     let directory_mode = fs::metadata(directory.path())

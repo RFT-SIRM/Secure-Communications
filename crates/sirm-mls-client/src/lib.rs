@@ -119,8 +119,7 @@ impl PersistentMlsClient {
     /// directory must be mode 0700 and the database file mode 0600. On Windows,
     /// use a per-user directory with a restrictive ACL.
     pub fn open(data_directory: impl AsRef<Path>, identity: &[u8]) -> Result<Self> {
-        let storage_key =
-            storage::load_development_storage_key().map_err(MlsClientError::new)?;
+        let storage_key = storage::load_development_storage_key().map_err(MlsClientError::new)?;
         Self::open_with_key(data_directory, identity, &storage_key)
     }
 
