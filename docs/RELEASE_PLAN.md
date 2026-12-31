@@ -2,7 +2,7 @@
 
 ## Current status
 
-No versioned software release or Zenodo DOI has been published for this repository. The initial public baseline is documentation-only.
+The first versioned project baseline is 0.1.0, dated 31 December 2026. The GitHub tag and release identify the exact source snapshot; the Zenodo version DOI and concept DOI are added only after Zenodo confirms publication.
 
 ## Continuous integration
 
@@ -23,12 +23,12 @@ For each release:
 
 ## First archive
 
-The first Zenodo record should be explicitly described as an architecture/specification baseline, not a functional messenger. It should include:
+The first Zenodo record should describe the versioned project architecture and protocol baseline and include:
 - exact GitHub repository and release tag;
 - release date and version;
 - author name, ORCID, and RFT-SIRM affiliation;
 - BUSL-1.1 license metadata;
-- a concise description of the documentation-only scope;
+- a concise description aligned with the archived architecture, protocol, and research scope;
 - source archive and checksums as provided by the archive service.
 
 ## DOI handling

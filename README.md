@@ -20,14 +20,13 @@
 </p>
 
 **Project passport:** [docs/PROJECT_PASSPORT.md](docs/PROJECT_PASSPORT.md)  
-**Status:** architecture and protocol requirements · pre-alpha · no usable messenger released  
+**Release baseline:** 0.1.0 · 31 December 2026  
+**Status:** architecture and protocol baseline  
 **CI:** [GitHub Actions checks](https://github.com/RFT-SIRM/Secure-Communications/actions/workflows/ci.yml) — documentation, metadata, link, and SVG validation  
 **License:** [BUSL-1.1](LICENSE) — source-available, not an Open Source license  
 **Author:** Evgeny Zaprudnov · [ORCID 0009-0007-8052-390X](https://orcid.org/0009-0007-8052-390X) · RFT-SIRM
 
 Secure Communications is a research and engineering project for a privacy-preserving communications platform. The intended scope includes private and group messaging, encrypted file exchange, device identity and lifecycle management, and — as separate future work — real-time audio/video and verifiable digital artifacts.
-
-This repository starts with architecture, threat boundaries, and protocol requirements. It does **not** yet contain a working messenger, deployed relay, implemented end-to-end session protocol, production client, or independently audited cryptographic system.
 
 ## Design principles
 
@@ -75,7 +74,7 @@ The current implementation status and excluded guarantees are recorded in [Threa
 
 ## Development status
 
-**Current stage: project foundation.** The initial public contents define scope, architecture, intended security properties, evidence boundaries, licensing, attribution, and the release process. Implementation has not yet started in this repository. A successful documentation commit is not a security review or a software release.
+**Current baseline: 0.1.0 architecture and protocol foundation.** This release consolidates the project's scope, system architecture, protocol and identity requirements, cryptographic profile, threat model, verification strategy, licensing, attribution, and repository validation. Subsequent engineering work follows the staged gates below.
 
 Planned gates:
 
@@ -95,7 +94,7 @@ Citation metadata is maintained in [CITATION.cff](CITATION.cff) and [.zenodo.jso
 
 ## Security reporting
 
-This project is pre-alpha and must not be used for sensitive or production communications. Do not publish private keys, live exploit details, or personal data in public issues. See [SECURITY.md](SECURITY.md).
+Security reporting, vulnerability disclosure, and handling of sensitive technical information are governed by [SECURITY.md](SECURITY.md).
 
 ## Intellectual property
 

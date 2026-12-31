@@ -2,6 +2,8 @@ cff-version: 1.2.0
 message: "If you use Secure Communications in research or technical evaluation, cite the exact release or commit used."
 title: "RFT-SIRM Secure Communications"
 type: software
+version: "0.1.0"
+date-released: "2026-12-31"
 authors:
   - family-names: Zaprudnov
     given-names: Evgeny

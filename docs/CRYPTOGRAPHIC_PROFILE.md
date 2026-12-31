@@ -2,7 +2,7 @@
 
 ## Status
 
-This is a baseline review, not a locked application cipher suite and not a complete end-to-end messaging protocol. No end-to-end session protocol is implemented in this repository.
+This document records the cryptographic baseline and standards watch for project planning. It distinguishes the capabilities available in the RFT-SIRM components from the protocol-level choices that still require selection, interoperability evidence, and review.
 
 ## 1. Existing RFT-SIRM baseline
 
@@ -15,7 +15,7 @@ The current SIRM-Security repository documents the following cryptographic profi
 | Key derivation | HKDF-SHA-256 | RFC 5869 |
 | Authenticated encryption | AES-256-GCM | NIST SP 800-38D |
 
-This is a useful starting point for evaluation because it is already present in the RFT-SIRM security library. It is **not yet the final Secure Communications session profile**. Do not infer that this repository already implements those algorithms or that these primitives alone provide secure messaging.
+Their availability in SIRM-Security provides a concrete baseline for evaluating protocol composition. These parameter sets are not, by themselves, a complete session profile; the final selection remains subject to the protocol, implementation, interoperability, and review gates in this document.
 
 ## 2. KEM, signatures, and message encryption are different functions
 
@@ -34,7 +34,7 @@ Security category labels describe the parameter-set classification; they are not
 
 ## 4. Requirements not met by the existing primitives alone
 
-A messenger additionally needs:
+A complete communications system additionally requires:
 - identity-key authentication and change detection;
 - a reviewed session protocol and message-key ratchet;
 - forward secrecy and post-compromise security;
@@ -44,11 +44,11 @@ A messenger additionally needs:
 - secure local storage and backup/recovery;
 - media-specific key management and packet protection.
 
-The existing SIRM-Security package explicitly is not a complete secure channel, identity provider, replay database, forward-secure ratchet, MLS implementation, or WebRTC/SFrame/SRTP stack.
+SIRM-Security supplies cryptographic primitives and signed/encrypted artifact formats. Session establishment, replay-state persistence, a forward-secure ratchet, MLS group state, identity lifecycle, and WebRTC/SFrame/SRTP integration are separate protocol and application components.
 
 ## 5. Group messaging and PQ transition
 
-MLS is standardized in RFC 9420. A post-quantum MLS cipher-suite specification is being tracked as a draft. The project must verify the draft's current status and the selected implementation's actual interoperability before claiming PQ MLS conformance. A draft is not a final RFC and a library name alone does not demonstrate support.
+MLS is standardized in RFC 9420. As checked on 31 December 2026, the current post-quantum cipher-suite work is draft-ietf-mls-pq-ciphersuites-09, published on 23 December 2026. The IETF Datatracker lists it as submitted to the IESG with evaluation deferred; it remains an Internet-Draft, not a published RFC. Recheck its status and verify the selected implementation's actual interoperability before fixing a PQ MLS profile.
 
 Standards watch:
 - NIST FIPS 203 — ML-KEM: https://doi.org/10.6028/NIST.FIPS.203
@@ -57,8 +57,9 @@ Standards watch:
 - NIST SP 800-38D — GCM: https://doi.org/10.6028/NIST.SP.800-38D
 - RFC 9420 — MLS: https://www.rfc-editor.org/rfc/rfc9420
 - RFC 9605 — SFrame: https://www.rfc-editor.org/rfc/rfc9605
-- RFC 10024 — Hybrid Key Exchange in TLS 1.3: https://www.rfc-editor.org/rfc/rfc10024
-- PQ MLS cipher-suite draft status: https://datatracker.ietf.org/doc/draft-ietf-mls-pq-ciphersuites/
+- RFC 10024 — Post-Quantum Traditional (PQ/T) Hybrid Key Agreement Mechanisms for TLS 1.3: https://www.rfc-editor.org/rfc/rfc10024
+- draft-ietf-mls-pq-ciphersuites-09 — ML-KEM and Hybrid Cipher Suites for MLS (23 December 2026): https://datatracker.ietf.org/doc/html/draft-ietf-mls-pq-ciphersuites-09
+- PQ MLS cipher-suite draft status and IESG state: https://datatracker.ietf.org/doc/draft-ietf-mls-pq-ciphersuites/
 
 ## 6. TLS is not end-to-end encryption
 

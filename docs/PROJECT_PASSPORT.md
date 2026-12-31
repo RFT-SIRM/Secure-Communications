@@ -12,8 +12,9 @@
 | Affiliation | RFT-SIRM |
 | Project type | Research and software engineering |
 | Public status | Public repository |
-| Current stage | Architecture and protocol requirements |
-| Maturity | Pre-alpha; no working messenger released |
+| Version | 0.1.0 |
+| Current stage | Architecture and protocol baseline |
+| Maturity | Versioned project foundation |
 | Initial documentation baseline | 31 December 2026 |
 | License | BUSL-1.1; see the complete LICENSE file |
 | Zenodo DOI | Not yet assigned |
@@ -39,14 +40,13 @@ These are objectives, not claims of existing functionality.
 
 ## Current contents
 
-The initial repository baseline contains documentation, license and citation metadata, and ten status badges. It does not contain application source code, a deployed service, or a functioning protocol implementation.
+Version 0.1.0 consolidates the project passport, system architecture, trust boundaries, protocol and identity requirements, cryptographic profile, threat model, verification strategy, licensing and citation metadata, release procedure, and automated repository validation.
 
 ## Explicit non-claims
 
 The project does not currently claim:
-- a secure or usable messenger;
-- end-to-end encryption implemented in this repository;
-- a completed post-quantum ratchet or group protocol;
+- production readiness or independent security certification;
+- a completed one-to-one session protocol or post-quantum group ratchet;
 - anonymity or metadata invisibility;
 - proof that all implementations are free of backdoors;
 - FIPS 140-3 validation or other certification;

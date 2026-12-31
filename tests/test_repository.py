@@ -109,6 +109,8 @@ class RepositoryStructureTests(unittest.TestCase):
             "cff-version: 1.2.0",
             'title: "RFT-SIRM Secure Communications"',
             "type: software",
+            'version: "0.1.0"',
+            'date-released: "2026-12-31"',
             "family-names: Zaprudnov",
             "given-names: Evgeny",
             "affiliation: RFT-SIRM",
@@ -126,6 +128,7 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertEqual(metadata.get("upload_type"), "software")
         self.assertEqual(metadata.get("access_right"), "open")
         self.assertEqual(metadata.get("license"), "BUSL-1.1")
+        self.assertEqual(metadata.get("version"), "0.1.0")
         self.assertTrue(metadata.get("description"))
 
         creators = metadata.get("creators")
@@ -134,6 +137,12 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertEqual(creators[0].get("name"), "Zaprudnov, Evgeny")
         self.assertEqual(creators[0].get("affiliation"), "RFT-SIRM")
         self.assertEqual(creators[0].get("orcid"), "0009-0007-8052-390X")
+
+    def test_release_changelog_matches_project_version(self) -> None:
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        passport = (ROOT / "docs" / "PROJECT_PASSPORT.md").read_text(encoding="utf-8")
+        self.assertIn("## [0.1.0] - 2026-12-31", changelog)
+        self.assertIn("| Version | 0.1.0 |", passport)
 
     def test_busl_parameters_are_complete_and_well_formed(self) -> None:
         license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
