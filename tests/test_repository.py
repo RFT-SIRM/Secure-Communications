@@ -29,7 +29,7 @@ def markdown_targets(path: Path) -> list[str]:
     source = "".join(source.split(fence)[::2])
     targets = [
         match.group(1).strip().split(maxsplit=1)[0].strip("<>")
-        for match in re.finditer(r"(?<!!)\\[[^\\]]+\\]\\(([^)]+)\\)", source)
+        for match in re.finditer(r"(?<!!)\[[^\]]+\]\(([^)]+)\)", source)
     ]
     parser = ReferenceCollector()
     parser.feed(source)
@@ -45,7 +45,7 @@ def is_external(target: str) -> bool:
 class RepositoryStructureTests(unittest.TestCase):
     def test_exactly_ten_badges_are_used_and_present(self) -> None:
         readme = README.read_text(encoding="utf-8")
-        used = re.findall(r'<img\\s+[^>]*src="(docs/badges/[^"]+\\.svg)"', readme)
+        used = re.findall(r'<img\s+[^>]*src="(docs/badges/[^"]+\.svg)"', readme)
         available = sorted(str(path.relative_to(ROOT)) for path in (ROOT / "docs" / "badges").glob("*.svg"))
 
         self.assertEqual(len(used), 10, "README must display exactly ten project badges")
@@ -95,7 +95,7 @@ class RepositoryStructureTests(unittest.TestCase):
                 elif not resolved.exists():
                     missing.append(f"{source.relative_to(ROOT)} -> missing: {target}")
 
-        self.assertEqual(missing, [], "\\n".join(missing))
+        self.assertEqual(missing, [], "\n".join(missing))
 
     def test_ci_badge_links_to_the_repository_workflow(self) -> None:
         readme = README.read_text(encoding="utf-8")
@@ -137,7 +137,7 @@ class RepositoryStructureTests(unittest.TestCase):
 
     def test_busl_parameters_are_complete_and_well_formed(self) -> None:
         license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
-        self.assertTrue(license_text.startswith("Business Source License 1.1\\n"))
+        self.assertTrue(license_text.startswith("Business Source License 1.1\n"))
         self.assertIn("Licensor: Evgeny Zaprudnov", license_text)
         self.assertIn("Licensed Work: Secure Communications", license_text)
         self.assertIn("Additional Use Grant: None", license_text)
@@ -145,20 +145,20 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("Change License: GNU General Public License version 2.0 or any later version (GPL-2.0-or-later)", license_text)
         self.assertIn("This License is not an Open Source license.", license_text)
         self.assertIn("fourth anniversary of the first publicly available distribution", license_text)
-        self.assertRegex(license_text, r"(?m)^Change Date: \\d{4}-\\d{2}-\\d{2}$")
+        self.assertRegex(license_text, r"(?m)^Change Date: \d{4}-\d{2}-\d{2}$")
 
     def test_ci_has_minimal_permissions_and_pinned_actions(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("  push:", workflow)
         self.assertIn("  pull_request:", workflow)
         self.assertIn("  workflow_dispatch:", workflow)
-        self.assertRegex(workflow, r"(?ms)^permissions:\\n  contents: read\\s*$")
+        self.assertRegex(workflow, r"(?m)^permissions:\n  contents: read$")
         self.assertIn("persist-credentials: false", workflow)
         self.assertNotIn("pull_request_target", workflow)
         self.assertNotIn("secrets.", workflow)
 
-        checkout = re.search(r"uses:\\s+actions/checkout@([0-9a-f]{40})", workflow)
-        setup_python = re.search(r"uses:\\s+actions/setup-python@([0-9a-f]{40})", workflow)
+        checkout = re.search(r"uses:\s+actions/checkout@([0-9a-f]{40})", workflow)
+        setup_python = re.search(r"uses:\s+actions/setup-python@([0-9a-f]{40})", workflow)
         self.assertIsNotNone(checkout, "actions/checkout must be pinned to a full commit SHA")
         self.assertIsNotNone(setup_python, "actions/setup-python must be pinned to a full commit SHA")
 

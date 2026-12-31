@@ -15,12 +15,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: repository-ci-\${{ github.workflow }}-\${{ github.ref }}
+  group: repository-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   repository-validation:
-    name: Repository validation (Python \${{ matrix.python-version }})
+    name: Repository validation (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -36,7 +36,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: \${{ matrix.python-version }}
+          python-version: ${{ matrix.python-version }}
 
       - name: Validate repository structure and metadata
         run: python -m unittest discover --start-directory tests --verbose
