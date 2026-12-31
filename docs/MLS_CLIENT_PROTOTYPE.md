@@ -22,7 +22,7 @@ The `draft-ietf-mls-pq-ciphersuites` feature is intentionally disabled. OpenMLS 
 
 OpenMLS is published under the MIT license. Version 0.10.0 includes upstream fixes for the October 2026 advisories GHSA-gc79-23g3-8g52 (unbounded extension recursion), GHSA-p276-g3f3-wwgh (rejected messages advancing sender ratchets), and GHSA-94v4-rg25-x625 (removed members reappearing after certain external commits). The package is pinned exactly to avoid silently selecting an older vulnerable release.
 
-Upstream has also published an independent SRLabs audit summary. That is evidence of review of OpenMLS itself, not an audit of this integration or this application. The repository's own CodeQL and Rust CI results do not replace an independent protocol/application review.
+The upstream security review status and vulnerability remediation must be evaluated against the exact pinned release. The repository's own CodeQL and Rust CI results do not replace an independent protocol/application review.
 
 ## What the code currently does
 

@@ -217,9 +217,10 @@ impl MlsClient {
 
         let welcome_message =
             MlsMessageIn::tls_deserialize_exact(welcome_bytes).map_err(MlsClientError::new)?;
-        let welcome = welcome_message
-            .into_welcome()
-            .map_err(MlsClientError::new)?;
+        let welcome = match welcome_message.extract() {
+            MlsMessageBodyIn::Welcome(welcome) => welcome,
+            _ => return Err(MlsClientError::new("expected an MLS Welcome message")),
+        };
         if welcome.ciphersuite() != CIPHERSUITE {
             return Err(MlsClientError::new(
                 "Welcome uses an unsupported ciphersuite",
