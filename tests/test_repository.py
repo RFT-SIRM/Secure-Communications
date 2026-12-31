@@ -348,10 +348,10 @@ class RepositoryStructureTests(unittest.TestCase):
         for operating_system in ("ubuntu-latest", "windows-latest", "macos-26"):
             with self.subTest(operating_system=operating_system):
                 self.assertIn(operating_system, workflow)
-        self.assertIn("shell: ${{ matrix.shell }}", workflow)
-        self.assertIn("- os: ubuntu-latest\n            shell: bash", workflow)
-        self.assertIn("- os: windows-latest\n            shell: pwsh", workflow)
-        self.assertIn("- os: macos-26\n            shell: bash", workflow)
+        self.assertIn("os: ubuntu-latest", workflow)
+        self.assertIn("os: macos-26", workflow)
+        self.assertIn("name: MLS client tests (windows-latest)", workflow)
+        self.assertIn("runs-on: windows-latest", workflow)
         self.assertIn("shell: pwsh", workflow)
         self.assertIn(
             "uses: shogo82148/actions-setup-perl@b61fd6db748050f91bedd4d72ad5e404b5177cc0",
@@ -359,6 +359,7 @@ class RepositoryStructureTests(unittest.TestCase):
         )
         self.assertIn("distribution: strawberry", workflow)
         self.assertIn("Locale::Maketext::Simple", workflow)
+        self.assertNotIn("shell: ${{ matrix.shell }}", workflow)
         for command in (
             "cargo fmt --all -- --check",
             "cargo clippy --workspace --all-targets",
