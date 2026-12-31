@@ -304,10 +304,7 @@ impl RelayClient {
         let authorization = Zeroizing::new(format!("Bearer {}", mailbox.token.as_str()));
         let response = self
             .agent
-            .post(self.endpoint(&format!(
-                "/v1/mailboxes/{}/messages",
-                mailbox.mailbox_id
-            )))
+            .post(self.endpoint(&format!("/v1/mailboxes/{}/messages", mailbox.mailbox_id)))
             .header("Authorization", authorization.as_str())
             .header("Content-Type", "application/octet-stream")
             .header("Idempotency-Key", idempotency_key)
@@ -388,9 +385,9 @@ impl RelayClient {
             }
             previous_sequence = sequence;
 
-            let envelope = STANDARD
-                .decode(encoded.as_bytes())
-                .map_err(|_| RelayClientError::new("relay returned invalid Base64 envelope data"))?;
+            let envelope = STANDARD.decode(encoded.as_bytes()).map_err(|_| {
+                RelayClientError::new("relay returned invalid Base64 envelope data")
+            })?;
             validate_envelope(&envelope)?;
 
             received.push(ReceivedEnvelope {
@@ -405,11 +402,7 @@ impl RelayClient {
     }
 
     /// Acknowledge and remove one successfully processed envelope.
-    pub fn acknowledge(
-        &self,
-        mailbox: &MailboxReader,
-        sequence: u64,
-    ) -> RelayResult<()> {
+    pub fn acknowledge(&self, mailbox: &MailboxReader, sequence: u64) -> RelayResult<()> {
         if sequence == 0 {
             return Err(RelayClientError::new(
                 "relay sequence must be a positive integer",

@@ -1,7 +1,7 @@
 use std::error::Error;
 
 use sirm_mls_client::{
-    relay::{MailboxReader, RelayClient, ReceivedEnvelope},
+    relay::{MailboxReader, ReceivedEnvelope, RelayClient},
     MlsClient,
 };
 

@@ -327,7 +327,7 @@ class RepositoryStructureTests(unittest.TestCase):
             with self.subTest(relay_marker=marker):
                 self.assertIn(marker, relay_source)
         self.assertIn("relay.send_envelope", relay_example)
-        self.assertIn("relay.poll", relay_example)
+        self.assertIn(".poll(mailbox, after, 1)", relay_example)
         self.assertIn("relay.acknowledge", relay_example)
         self.assertIn("relay_two_party", workflow)
         self.assertIn("sirm-relay serve", workflow)
