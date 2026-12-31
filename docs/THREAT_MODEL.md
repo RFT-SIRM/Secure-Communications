@@ -2,7 +2,7 @@
 
 ## Status
 
-This threat model covers the design, the experimental single-node relay, and the boundaries of the untagged two-member MLS client prototype on `main`. The relay implements bounded opaque-envelope storage and transport controls. The Rust client demonstrates a limited classical RFC 9420 flow, an HTTP adapter to that relay, and an experimental persistent SQLite profile with AES-256-GCM record encryption. The profile key is environment-injected and the local database remains trusted; this is not a deployed end-to-end messenger or a completed client security boundary. Threat-model statements and passing tests are not evidence of complete communications security.
+This threat model covers the design, the experimental single-node relay, and the boundaries of the untagged two-member MLS client prototype on `main`. The relay implements bounded opaque-envelope storage and transport controls. The Rust client demonstrates a limited classical RFC 9420 flow, an HTTP adapter to that relay, and an experimental persistent SQLite profile encrypted by SQLCipher at the database-page level. The API accepts an externally supplied key while a development wrapper reads an environment variable; an OS-backed key provider is not yet integrated; this is not a deployed end-to-end messenger or a completed client security boundary. Threat-model statements and passing tests are not evidence of complete communications security.
 
 ## 1. Assets
 
@@ -107,9 +107,9 @@ The `sirm-mls-client` prototype:
 - validates the Welcome and compares its verified sender credential label to an expected inviter label;
 - uses the classical RFC 9420 MTI ciphersuite, not a post-quantum profile;
 - retains an in-memory provider for isolated tests and adds a persistent profile based on the upstream OpenMLS SQLite provider;
-- encrypts serialized records and profile metadata with AES-256-GCM, performs MLS state changes and metadata updates in one SQLite transaction, and locks each profile against concurrent opens;
-- currently obtains the 256-bit profile key from `SIRM_MLS_STORAGE_KEY_HEX`; no OS keychain, hardware-backed key, rotation, backup, or recovery workflow is provided;
-- uses record-level encryption only. The codec is not bound to SQLite row keys, does not conceal schema/row metadata, and does not detect row substitution, deletion, or restoration of an older database snapshot. WAL and backups may retain older ciphertext; secure-delete is not a physical-erasure guarantee;
+- uses SQLCipher to encrypt and authenticate SQLite database pages, performs MLS state changes and metadata updates in one SQLite transaction, and locks each profile against concurrent opens;
+- offers `open_with_key` for an application-supplied 256-bit key; the environment-variable wrapper is development-only, and no OS keychain, hardware-backed key provider, rotation, backup, or recovery workflow is integrated;
+- uses SQLCipher page encryption and page authentication. This protects SQLite schema, row keys, indexes, and values within the encrypted database, but does not conceal external file metadata or detect rollback to an older valid database snapshot. WAL and backups may retain older encrypted pages; secure-delete is not a physical-erasure guarantee;
 - has a bounded relay HTTP adapter and a CI example for a relay-backed two-member exchange, but administrator-based mailbox provisioning is only a test harness, not authenticated device enrollment;
 - still lacks a trusted Authentication Service/contact-verification ceremony, complete membership/commit policy, offline KeyPackage discovery, full Delivery Service operation, and independent interoperability/security review.
 

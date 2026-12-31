@@ -14,7 +14,7 @@ use rusqlite::Connection;
 
 pub mod relay;
 pub mod storage;
-pub use storage::{EncryptedJsonCodec, SqliteMlsProvider};
+pub use storage::{SqliteJsonCodec, SqliteMlsProvider};
 
 use crate::storage::{store_client_metadata, ClientMetadata};
 
@@ -113,20 +113,31 @@ impl MlsClient<OpenMlsRustCrypto> {
 impl PersistentMlsClient {
     /// Open or create an encrypted local MLS profile.
     ///
-    /// The profile directory must be private. The environment variable
-    /// SIRM_MLS_STORAGE_KEY_HEX must contain a 256-bit key encoded as 64 hex
-    /// characters. On POSIX, the directory mode must be 0700 and the SQLite
-    /// database mode 0600. On Windows, use a per-user directory with a
-    /// restrictive ACL.
-    ///
-    /// OpenMLS records and the client metadata row are encrypted with
-    /// AES-256-GCM. MLS state transitions and their metadata writes use one
-    /// SQLite transaction so a rejected or interrupted operation does not
-    /// leave the in-memory group ahead of the persisted state.
+    /// Development convenience wrapper that reads a 256-bit key from
+    /// SIRM_MLS_STORAGE_KEY_HEX. Applications should prefer open_with_key and
+    /// obtain the key from a protected key provider. On POSIX, the profile
+    /// directory must be mode 0700 and the database file mode 0600. On Windows,
+    /// use a per-user directory with a restrictive ACL.
     pub fn open(data_directory: impl AsRef<Path>, identity: &[u8]) -> Result<Self> {
+        let storage_key =
+            storage::load_development_storage_key().map_err(MlsClientError::new)?;
+        Self::open_with_key(data_directory, identity, &storage_key)
+    }
+
+    /// Open a persistent profile using a key supplied by the application's
+    /// protected key provider, such as an operating-system keychain.
+    ///
+    /// SQLCipher encrypts and authenticates database pages. The caller should
+    /// keep key material in a zeroizing container for its entire lifetime and
+    /// must not persist it beside the database.
+    pub fn open_with_key(
+        data_directory: impl AsRef<Path>,
+        identity: &[u8],
+        storage_key: &[u8; 32],
+    ) -> Result<Self> {
         validate_identity_label(identity)?;
 
-        let provider = SqliteMlsProvider::open(data_directory.as_ref())?;
+        let provider = SqliteMlsProvider::open(data_directory.as_ref(), storage_key)?;
         let metadata = provider.load_metadata()?;
         let connection = provider.connection();
 

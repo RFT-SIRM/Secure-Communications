@@ -272,8 +272,8 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertEqual(package["dependencies"]["openmls_rust_crypto"]["version"], "=0.7.0")
         self.assertEqual(package["dependencies"]["openmls_traits"]["version"], "=0.7.0")
         self.assertEqual(package["dependencies"]["openmls_sqlite_storage"]["version"], "=0.4.0")
-        self.assertEqual(package["dependencies"]["aes-gcm"]["version"], "=0.11.1")
-        self.assertIn("zeroize", package["dependencies"]["aes-gcm"]["features"])
+        self.assertEqual(package["dependencies"]["rusqlite"]["features"], ["bundled-sqlcipher-vendored-openssl"])
+        self.assertIn("rusqlite", package["dependencies"])
         self.assertEqual(package["dependencies"]["fs2"], "=0.4.3")
         self.assertEqual(package["dependencies"]["rusqlite"]["version"], "=0.41.0")
         self.assertIn("derive", package["dependencies"]["serde"]["features"])
@@ -299,19 +299,20 @@ class RepositoryStructureTests(unittest.TestCase):
             "incoming application message exceeds",
             "rejects_authenticated_application_payloads_over_the_inbound_limit",
             "PersistentMlsClient",
-            "EncryptedJsonCodec",
-            "AES-256-GCM",
-            "SIRM_MLS_STORAGE_KEY_HEX",
+            "SqliteJsonCodec",
+            "SQLCipher",
+            "open_with_key",
             "with_group_transaction",
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, source)
         for marker in (
             "try_lock_exclusive",
-            "SIRMSQL1",
+            "cipher_version",
+            "SELECT count(*) FROM sqlite_master",
+            "PRAGMA key",
             "secure_delete",
             "SIRM_MLS_STORAGE_KEY_HEX",
-            "assert_zeroize_on_drop::<Aes256Gcm>()",
         ):
             with self.subTest(storage_marker=marker):
                 self.assertIn(marker, storage_source)
@@ -329,6 +330,7 @@ class RepositoryStructureTests(unittest.TestCase):
             "persistent_profile_rejects_identity_substitution",
             "profile_lock_prevents_concurrent_open",
             "persistent_profile_uses_private_posix_permissions",
+            "persistent_database_is_encrypted_at_rest_and_requires_the_correct_key",
         ):
             with self.subTest(persistent_test=marker):
                 self.assertIn(marker, persistent_tests)
@@ -336,8 +338,8 @@ class RepositoryStructureTests(unittest.TestCase):
             "not post-quantum",
             "in-memory test provider",
             "persistent profile storage",
-            "record-level encryption",
-            "does not bind a ciphertext to its storage row",
+            "whole-database page encryption",
+            "older, internally valid database snapshot",
             "authentication service",
             "delivery service",
         ):
@@ -374,7 +376,7 @@ class RepositoryStructureTests(unittest.TestCase):
         passport = (ROOT / "docs" / "PROJECT_PASSPORT.md").read_text(encoding="utf-8").lower()
         self.assertIn("two-member mls client", passport)
         self.assertIn("encrypted persistent sqlite profiles", passport)
-        self.assertIn("SIRM_MLS_STORAGE_KEY_HEX", workflow)
+        self.assertIn("SIRM_MLS_STORAGE_KEY_HEX", docs)
         self.assertIn("not part of the v0.2.0 archive", passport)
 
     def test_protocol_selection_record_does_not_claim_an_implemented_session(self) -> None:
@@ -386,8 +388,8 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("persistentmlsclient", decision)
         self.assertIn("rollback", decision)
         threat_model = (ROOT / "docs" / "THREAT_MODEL.md").read_text(encoding="utf-8").lower()
-        self.assertIn("record-level", threat_model)
-        self.assertIn("row substitution", threat_model)
+        self.assertIn("sqlcipher", threat_model)
+        self.assertIn("rollback to an older valid database snapshot", threat_model)
         readme = README.read_text(encoding="utf-8")
         self.assertIn("docs/PROTOCOL_SELECTION.md", readme)
         release_plan = (ROOT / "docs" / "RELEASE_PLAN.md").read_text(encoding="utf-8").lower()

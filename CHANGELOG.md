@@ -4,8 +4,8 @@ All notable project changes are recorded here. Dates use ISO 8601.
 
 ## [Unreleased]
 
-- Added a persistent two-member MLS profile variant using the OpenMLS SQLite provider, AES-256-GCM record encryption, encrypted profile metadata, exclusive profile locking, POSIX permission checks, and transactional MLS state updates.
-- Added restart/replay, profile identity-binding, concurrent-open, ciphertext tamper, and private-file-permission regression tests. Documented that the environment-injected key is a test/development interface and that record-level encryption does not provide whole-database integrity, row binding, rollback detection, secure physical erasure, or backup/recovery.
+- Added a persistent two-member MLS profile variant using the OpenMLS SQLite provider with SQLCipher whole-database page encryption, deterministic storage-key serialization, exclusive profile locking, POSIX permission checks, and transactional MLS state updates.
+- Added restart/replay, profile identity-binding, concurrent-open, ciphertext tamper, and private-file-permission regression tests. Added regression coverage for encrypted database files and wrong-key rejection. Documented that the environment-key wrapper is for development and that SQLCipher page authentication does not detect rollback to an older valid database snapshot; secure physical erasure and backup/recovery remain separate concerns.
 - Added a bounded Rust HTTP client for the opaque relay with loopback-only plaintext HTTP, HTTPS support, redirect suppression, request timeouts, response-size limits, strict capability and idempotency validation, and zeroizing mailbox token storage.
 - Separated mailbox writer and reader capabilities into non-Clone types and added explicit administrator mailbox revocation support.
 - Added a relay-backed two-member MLS example that carries a signed KeyPackage, Welcome, and bidirectional encrypted application messages through the actual Python relay; CI runs the exchange end to end on Ubuntu.

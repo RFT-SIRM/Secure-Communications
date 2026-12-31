@@ -130,9 +130,9 @@ This implementation is deliberately scoped as a client-integration experiment:
 - it does not enable OpenMLS's `draft-ietf-mls-pq-ciphersuites` feature and does not claim PQ confidentiality or PQ authentication;
 - it validates incoming KeyPackage signatures and protocol constraints before use;
 - it checks credential labels against expected identity bytes supplied by the caller, but does not implement the Authentication Service or contact-verification ceremony;
-- the in-memory `MlsClient::new` provider remains available for isolated tests; a separate `PersistentMlsClient` variant now uses the upstream OpenMLS SQLite storage provider, AES-256-GCM record encryption, encrypted profile metadata, transactional group-state updates, and an exclusive per-profile lock;
-- the persistent profile key is supplied through `SIRM_MLS_STORAGE_KEY_HEX`; this is a development interface, not an OS keychain or hardware-backed key store;
-- record-level encryption does not conceal SQLite schema/row keys, bind ciphertext to storage-row coordinates, detect row substitution/deletion, or detect rollback to an older database snapshot. The local database remains a trusted component;
+- the in-memory `MlsClient::new` provider remains available for isolated tests; a separate `PersistentMlsClient` variant uses the upstream OpenMLS SQLite storage provider over SQLCipher, with deterministic JSON key/value serialization, whole-database page encryption/authentication, transactional group-state updates, and an exclusive per-profile lock;
+- `PersistentMlsClient::open_with_key` accepts a key supplied by the application; `open` reads `SIRM_MLS_STORAGE_KEY_HEX` only as a development convenience, not as an OS keychain or hardware-backed key store;
+- SQLCipher encrypts SQLite pages and authenticates modified pages, but it does not detect rollback to an older valid database snapshot; backup, restore, and key rotation remain unimplemented;
 - no backup, restore, key rotation, key recovery, or device-loss workflow is implemented; WAL, filesystem snapshots, and copied databases may retain previous ciphertext;
 - the Rust relay adapter transports opaque MLS artifacts through the existing relay, and the CI example exercises a two-member exchange. Its administrator-provisioned mailboxes are a test harness, not an authenticated user/device enrollment service;
 - offline KeyPackage discovery, full Delivery Service behavior, complete proposal/commit authorization, and independent interoperability/security review remain open;

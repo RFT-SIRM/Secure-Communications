@@ -36,7 +36,7 @@ The repository tests also validate README badges and SVG files, local documentat
 
 ## Rust MLS client validation
 
-The workflow at [mls-client.yml](../.github/workflows/mls-client.yml) uses the toolchain pinned in `rust-toolchain.toml` and runs formatting, Clippy, crate tests, and runnable examples on Ubuntu, Windows, and macOS. It also runs a relay-backed two-member exchange on Ubuntu against a locally started instance of the Python relay. Tests cover KeyPackage signature validation, expected credential-label checks, Welcome sender validation, replay rejection, tampering, control-message filtering, application/wire size limits, encrypted SQLite record handling, profile identity binding and locking, POSIX permissions, and group/ratchet restoration across client shutdown and reopen. This is a prototype-level regression suite, not a protocol conformance suite or security audit.
+The workflow at [mls-client.yml](../.github/workflows/mls-client.yml) uses the toolchain pinned in `rust-toolchain.toml` and runs formatting, Clippy, crate tests, and runnable examples on Ubuntu, Windows, and macOS. It also runs a relay-backed two-member exchange on Ubuntu against a locally started instance of the Python relay. Persistent-profile tests cover SQLCipher whole-database page encryption, deterministic OpenMLS storage-key serialization, wrong-key rejection, profile identity binding and locking, POSIX permissions, and group/ratchet restoration across client shutdown and reopen. This is a prototype-level regression suite, not a protocol conformance suite or security audit.
 
 ## Release distribution workflow
 

@@ -6,6 +6,15 @@ use std::{
 
 use sirm_mls_client::PersistentMlsClient;
 
+const TEST_STORAGE_KEY: [u8; 32] = [0x42; 32];
+
+fn open_profile(
+    directory: &TestDirectory,
+    identity: &[u8],
+) -> std::result::Result<PersistentMlsClient, sirm_mls_client::MlsClientError> {
+    PersistentMlsClient::open_with_key(directory.path(), identity, &TEST_STORAGE_KEY)
+}
+
 static NEXT_DIRECTORY_ID: AtomicU64 = AtomicU64::new(0);
 
 struct TestDirectory(PathBuf);
@@ -50,9 +59,9 @@ fn persistent_profiles_resume_group_state_and_ratchets_after_restart() {
     let alice_directory = TestDirectory::new();
     let bob_directory = TestDirectory::new();
 
-    let mut alice = PersistentMlsClient::open(alice_directory.path(), b"alice-device-1")
+    let mut alice = open_profile(&alice_directory, b"alice-device-1")
         .expect("create persistent Alice profile");
-    let mut bob = PersistentMlsClient::open(bob_directory.path(), b"bob-device-1")
+    let mut bob = open_profile(&bob_directory, b"bob-device-1")
         .expect("create persistent Bob profile");
 
     let bob_key_package = bob.create_key_package().expect("create Bob KeyPackage");
@@ -87,9 +96,9 @@ fn persistent_profiles_resume_group_state_and_ratchets_after_restart() {
     drop(alice);
     drop(bob);
 
-    let mut alice = PersistentMlsClient::open(alice_directory.path(), b"alice-device-1")
+    let mut alice = open_profile(&alice_directory, b"alice-device-1")
         .expect("reopen Alice profile");
-    let mut bob = PersistentMlsClient::open(bob_directory.path(), b"bob-device-1")
+    let mut bob = open_profile(&bob_directory, b"bob-device-1")
         .expect("reopen Bob profile");
 
     assert_eq!(alice.member_count().expect("restored Alice group"), 2);
@@ -125,9 +134,9 @@ fn rejected_welcome_consumes_one_time_key_package() {
     let alice_directory = TestDirectory::new();
     let bob_directory = TestDirectory::new();
 
-    let mut alice = PersistentMlsClient::open(alice_directory.path(), b"alice-device-1")
+    let mut alice = open_profile(&alice_directory, b"alice-device-1")
         .expect("create Alice profile");
-    let mut bob = PersistentMlsClient::open(bob_directory.path(), b"bob-device-1")
+    let mut bob = open_profile(&bob_directory, b"bob-device-1")
         .expect("create Bob profile");
 
     let bob_key_package = bob.create_key_package().expect("create Bob KeyPackage");
@@ -150,12 +159,12 @@ fn rejected_welcome_consumes_one_time_key_package() {
 #[test]
 fn persistent_profile_rejects_identity_substitution() {
     let directory = TestDirectory::new();
-    let client = PersistentMlsClient::open(directory.path(), b"alice-device-1")
+    let client = open_profile(&directory, b"alice-device-1")
         .expect("create Alice profile");
     drop(client);
 
     assert!(
-        PersistentMlsClient::open(directory.path(), b"other-device").is_err(),
+        PersistentMlsClient::open_with_key(directory.path(), b"other-device", &TEST_STORAGE_KEY).is_err(),
         "an existing encrypted profile must remain bound to its original credential label"
     );
 }
@@ -164,17 +173,48 @@ fn persistent_profile_rejects_identity_substitution() {
 fn profile_lock_prevents_concurrent_open() {
     let directory = TestDirectory::new();
     let first =
-        PersistentMlsClient::open(directory.path(), b"locked-device").expect("open first client");
+        open_profile(&directory, b"locked-device").expect("open first client");
 
     assert!(
-        PersistentMlsClient::open(directory.path(), b"locked-device").is_err(),
+        open_profile(&directory, b"locked-device").is_err(),
         "a profile already open by another client instance must be locked"
     );
 
     drop(first);
-    let reopened = PersistentMlsClient::open(directory.path(), b"locked-device")
+    let reopened = open_profile(&directory, b"locked-device")
         .expect("profile lock must be released when the client closes");
     drop(reopened);
+}
+
+
+#[test]
+fn persistent_database_is_encrypted_at_rest_and_requires_the_correct_key() {
+    let directory = TestDirectory::new();
+    let identity = b"sqlcipher-at-rest-test-device";
+
+    {
+        let client = open_profile(&directory, identity);
+        drop(client);
+    }
+
+    let database = fs::read(directory.path().join("mls-state.sqlite3"))
+        .expect("read encrypted SQLCipher database");
+    assert!(
+        !database.starts_with(b"SQLite format 3\0"),
+        "persistent MLS database must not be a plaintext SQLite file"
+    );
+    assert!(
+        !database
+            .windows(identity.len())
+            .any(|window| window == identity),
+        "profile identity must not appear in plaintext database pages"
+    );
+
+    let wrong_key = [0x24; 32];
+    assert!(
+        PersistentMlsClient::open_with_key(directory.path(), identity, &wrong_key).is_err(),
+        "opening an existing profile with the wrong SQLCipher key must fail closed"
+    );
 }
 
 #[cfg(unix)]
@@ -183,7 +223,7 @@ fn persistent_profile_uses_private_posix_permissions() {
     use std::os::unix::fs::PermissionsExt;
 
     let directory = TestDirectory::new();
-    let client = PersistentMlsClient::open(directory.path(), b"permissions-test-device")
+    let client = open_profile(&directory, b"permissions-test-device")
         .expect("create persistent profile");
     drop(client);
 
