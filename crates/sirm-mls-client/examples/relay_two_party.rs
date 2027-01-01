@@ -46,7 +46,7 @@ impl TemporaryProfile {
         ));
 
         #[cfg(unix)]
-        let mut builder = {
+        let builder = {
             use std::os::unix::fs::DirBuilderExt;
             let mut builder = DirBuilder::new();
             builder.mode(0o700);
