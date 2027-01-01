@@ -144,8 +144,15 @@ where
             })
     }
 
-    /// Advance exactly one generation if and only if the counter currently
-    /// equals expected.
+    /// Advance toward exactly the next generation after observing
+    /// that the counter equals expected.
+    ///
+    /// This is not a hardware compare-and-swap operation. The caller must
+    /// hold an exclusive, cross-process/profile writer lease for the complete
+    /// read/compare/increment/read-back sequence. Without that lease, a
+    /// different writer can advance the counter between the pre-read and
+    /// increment, and a one-step read-back cannot identify which writer
+    /// caused the change.
     ///
     /// The command is never retried automatically. If the transport reports
     /// an increment error, a read-back is performed to resolve the outcome:
