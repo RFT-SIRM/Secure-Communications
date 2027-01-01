@@ -683,6 +683,16 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("durability booleans are assumptions", model_docs)
         self.assertIn("persistent mls profile lifecycle design", changelog)
 
+    def test_mls_ready_recovery_requires_profile_bound_exact_journal(self) -> None:
+        model = (ROOT / "formal" / "identity-lifecycle" / "MlsTransitionLifecycle.lean").read_text(encoding="utf-8")
+        for transition in ("abortPreparedBeforeAnchor", "resolveUnknownUnchanged"):
+            with self.subTest(transition=transition):
+                start = model.index(f"| {transition}")
+                next_transition = model.find("\\n  | ", start + 1)
+                block = model[start:] if next_transition == -1 else model[start:next_transition]
+                self.assertIn("profileMatches : entry.profileCommitment = state.profileCommitment", block)
+                self.assertIn("nextIsExact : entry.toGeneration = entry.fromGeneration + 1", block)
+
     def test_mls_transition_journal_model_has_fail_closed_visibility_boundaries(self) -> None:
         model = (ROOT / "formal" / "identity-lifecycle" / "MlsTransitionLifecycle.lean").read_text(encoding="utf-8")
         lakefile = (ROOT / "formal" / "identity-lifecycle" / "lakefile.toml").read_text(encoding="utf-8")
