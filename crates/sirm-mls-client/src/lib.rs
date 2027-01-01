@@ -20,6 +20,7 @@ mod operation_store;
 pub use operations::{OperationId, OperationOutcome, RelayDeliveryId};
 pub use storage::{SqliteJsonCodec, SqliteMlsProvider};
 
+use crate::operation_store::OperationKind;
 use crate::storage::{
     advance_profile_generation, load_client_metadata, store_client_metadata, ClientMetadata,
     PROFILE_METADATA_SCHEMA,
