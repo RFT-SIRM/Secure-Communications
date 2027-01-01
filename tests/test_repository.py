@@ -730,7 +730,7 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn('"formal/identity-lifecycle/MlsTransitionLifecycle.lean"', release_workflow)
         self.assertIn("does not persist this journal", profile_design)
         self.assertIn("recoveryrequired", journal)
-        self.assertIn("old database must never be opened as current", journal)
+        self.assertIn("older database must never be opened as current", journal)
         self.assertIn("it is not a proof that the existing rust client refines the model", model_docs)
         self.assertIn("abstract per-transition mls anchor-journal model", changelog)
 
