@@ -2,9 +2,7 @@
 
 use std::str::FromStr;
 
-use sirm_mls_client::anchor::{
-    tpm2_linux::LinuxTpm2NvCounter, MonotonicCounter,
-};
+use sirm_mls_client::anchor::{tpm2_linux::LinuxTpm2NvCounter, MonotonicCounter};
 use tss_esapi::{
     handles::{NvIndexHandle, NvIndexTpmHandle, TpmHandle},
     tcti_ldr::TctiNameConf,
@@ -31,8 +29,7 @@ fn read_simulator_nv_name(index: u32) -> Vec<u8> {
     let tcti = TctiNameConf::from_environment_variable()
         .expect("TCTI must be configured for the TPM simulator");
     let mut context = Context::new(tcti).expect("connect to the TPM simulator");
-    let tpm_index =
-        NvIndexTpmHandle::new(index).expect("valid TPM NV index handle");
+    let tpm_index = NvIndexTpmHandle::new(index).expect("valid TPM NV index handle");
     let object_handle = context
         .tr_from_tpm_public(TpmHandle::NvIndex(tpm_index))
         .expect("load the pre-provisioned NV index");
@@ -53,12 +50,9 @@ fn linux_tpm2_counter_transport_advances_a_provisioned_swtpm_counter() {
     let mut wrong_name = expected_name.clone();
     let last_name_byte = wrong_name.len() - 1;
     wrong_name[last_name_byte] ^= 0x01;
-    assert!(LinuxTpm2NvCounter::connect_from_environment(
-        index,
-        &wrong_name,
-        &index_auth,
-    )
-    .is_err());
+    assert!(
+        LinuxTpm2NvCounter::connect_from_environment(index, &wrong_name, &index_auth,).is_err()
+    );
 
     let transport =
         LinuxTpm2NvCounter::connect_from_environment(index, &expected_name, &index_auth)
@@ -82,8 +76,9 @@ fn linux_tpm2_counter_transport_advances_a_provisioned_swtpm_counter() {
             .expect("reattach to the same simulator counter");
     let mut second_counter = MonotonicCounter::new(second_transport);
     assert_eq!(
-        second_counter.read().expect("read from a second TSS context"),
+        second_counter
+            .read()
+            .expect("read from a second TSS context"),
         before + 1
     );
-
 }
