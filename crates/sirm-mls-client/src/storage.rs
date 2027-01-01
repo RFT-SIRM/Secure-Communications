@@ -19,7 +19,7 @@ use fs2::FileExt;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_sqlite_storage::{Codec, SqliteStorageProvider};
 use openmls_traits::OpenMlsProvider as OpenMlsProviderTrait;
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -106,7 +106,7 @@ impl SqliteMlsProvider {
         let database_path = data_directory.join("mls-state.sqlite3");
         let new_database = prepare_private_file(&database_path).map_err(MlsClientError::new)?;
 
-        let mut connection = Connection::open(&database_path).map_err(MlsClientError::new)?;
+        let mut connection = open_sqlcipher_database(&database_path).map_err(MlsClientError::new)?;
 
         // SQLCipher keying must be the first database operation. The key is
         // encoded only as hexadecimal SQL syntax and both temporary strings
@@ -248,6 +248,19 @@ impl OpenMlsProviderTrait for SqliteMlsProvider {
     fn rand(&self) -> &Self::RandProvider {
         self.crypto.rand()
     }
+}
+
+/// Open the profile database without following a symbolic link in its final path component.
+///
+/// The separate metadata checks below provide clearer diagnostics and permission checks;
+/// SQLITE_OPEN_NOFOLLOW closes the check-to-open gap for the database file itself.
+fn open_sqlcipher_database(path: &Path) -> rusqlite::Result<Connection> {
+    Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_CREATE
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
 }
 
 fn prepare_private_directory(path: &Path) -> io::Result<()> {
@@ -417,6 +430,39 @@ fn encode_key_hex(key: &[u8; 32]) -> Zeroizing<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn sqlcipher_database_open_refuses_a_symbolic_link() {
+        use std::{
+            os::unix::fs::symlink,
+            sync::atomic::{AtomicU64, Ordering},
+        };
+
+        static NEXT_DIRECTORY_ID: AtomicU64 = AtomicU64::new(0);
+        let directory = std::env::temp_dir().join(format!(
+            "sirm-sqlcipher-nofollow-{}-{}",
+            std::process::id(),
+            NEXT_DIRECTORY_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&directory).expect("create isolated test directory");
+
+        let target = directory.join("target.sqlite3");
+        let link = directory.join("profile.sqlite3");
+        fs::write(&target, b"must not be opened through a symlink")
+            .expect("write sentinel target");
+        symlink(&target, &link).expect("create database symlink");
+
+        let result = open_sqlcipher_database(&link);
+        assert!(result.is_err(), "SQLite must reject a symlink database path");
+        assert_eq!(
+            fs::read(&target).expect("read sentinel target"),
+            b"must not be opened through a symlink",
+            "the symlink target must remain untouched"
+        );
+
+        fs::remove_dir_all(&directory).expect("remove isolated test directory");
+    }
 
     #[test]
     fn sqlite_codec_is_deterministic_for_storage_keys_and_values() {
