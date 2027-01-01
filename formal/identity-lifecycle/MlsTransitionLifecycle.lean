@@ -276,8 +276,10 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (isPrepared : state.phase = .prepared)
       (anchorIsAvailable : state.anchorAvailable = true)
       (journalMatches : state.journal = some entry)
+      (profileMatches : entry.profileCommitment = state.profileCommitment)
       (databaseMatchesBase : state.databaseGeneration = entry.fromGeneration)
       (anchorUnchanged : state.anchorGeneration = entry.fromGeneration)
+      (nextIsExact : entry.toGeneration = entry.fromGeneration + 1)
       (resultNotReleased : state.resultReleased = false)
       (relayNotAcknowledged : state.relayAcknowledged = false)
       : TransitionStep state
@@ -316,9 +318,11 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (isRecoveryRequired : state.phase = .recoveryRequired)
       (anchorIsUnavailable : state.anchorAvailable = false)
       (journalMatches : state.journal = some entry)
+      (profileMatches : entry.profileCommitment = state.profileCommitment)
       (databaseMatchesBase : state.databaseGeneration = entry.fromGeneration)
       (observedGeneration : Nat)
       (observedUnchanged : observedGeneration = entry.fromGeneration)
+      (nextIsExact : entry.toGeneration = entry.fromGeneration + 1)
       (resultNotReleased : state.resultReleased = false)
       (relayNotAcknowledged : state.relayAcknowledged = false)
       : TransitionStep state
