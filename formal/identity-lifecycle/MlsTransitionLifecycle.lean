@@ -170,43 +170,43 @@ def retryDisposition
     (operationId : Nat)
     (kind : OperationKind)
     (requestCommitment : Nat) : RetryDisposition :=
-  match state.journal with
-  | some journal =>
-      if journal.operationId = operationId then
-        if journal.kind = kind then
-          if journal.requestCommitment = requestCommitment then
-            if state.phase = .recoveryRequired then
-              .recoveryRequired
-            else if state.phase = .published then
-              if state.anchorAvailable then
-                if state.databaseGeneration = state.anchorGeneration then
-                  if state.resultDurable then
-                    if journal.kind = .inboundApplicationMessage then
-                      if state.applicationAcknowledged then .resumePending
-                      else .returnPublishedResult
-                    else if journal.kind = .outboundApplicationMessage then
-                      if state.relayDeliveryAcknowledged then .resumePending
-                      else .returnPublishedResult
+  if state.completedLedgerDurable then
+    if CompletedOperationIdsUnique state then
+      match state.journal with
+      | some journal =>
+          if journal.operationId = operationId then
+            if journal.kind = kind then
+              if journal.requestCommitment = requestCommitment then
+                if state.phase = .recoveryRequired then
+                  .recoveryRequired
+                else if state.phase = .published then
+                  if state.anchorAvailable then
+                    if state.databaseGeneration = state.anchorGeneration then
+                      if state.resultDurable then
+                        if journal.kind = .inboundApplicationMessage then
+                          if state.applicationAcknowledged then .resumePending
+                          else .returnPublishedResult
+                        else if journal.kind = .outboundApplicationMessage then
+                          if state.relayDeliveryAcknowledged then .resumePending
+                          else .returnPublishedResult
+                        else
+                          .returnPublishedResult
+                      else
+                        .recoveryRequired
                     else
-                      .returnPublishedResult
+                      .recoveryRequired
                   else
                     .recoveryRequired
                 else
-                  .recoveryRequired
+                  .resumePending
               else
-                .recoveryRequired
+                .rejectConflict
             else
-              .resumePending
+              .rejectConflict
           else
-            .rejectConflict
-        else
-          .rejectConflict
-      else
-        .blockedByPendingOperation
-  | none =>
-      if state.phase = .ready then
-        if state.completedLedgerDurable then
-          if CompletedOperationIdsUnique state then
+            .blockedByPendingOperation
+      | none =>
+          if state.phase = .ready then
             match findCompletedOperation state.completedOperations operationId with
             | none => .executeNew
             | some completed =>
@@ -219,10 +219,10 @@ def retryDisposition
                   .rejectConflict
           else
             .recoveryRequired
-        else
-          .recoveryRequired
-      else
-        .recoveryRequired
+    else
+      .recoveryRequired
+  else
+    .recoveryRequired
 
 /--
 The result is staged durably with the new MLS state. For an inbound message
@@ -773,6 +773,8 @@ theorem outbound_completion_requires_delivery_receipt
 theorem matching_published_retry_returns_durable_result
     (state : ProfileState)
     (entry : TransitionJournal)
+    (ledgerIsDurable : state.completedLedgerDurable = true)
+    (ledgerIdsAreUnique : CompletedOperationIdsUnique state)
     (journalMatches : state.journal = some entry)
     (isPublished : state.phase = .published)
     (anchorIsAvailable : state.anchorAvailable = true)
@@ -789,6 +791,8 @@ theorem matching_published_retry_returns_durable_result
 theorem acknowledged_inbound_retry_resumes_without_redelivery
     (state : ProfileState)
     (entry : TransitionJournal)
+    (ledgerIsDurable : state.completedLedgerDurable = true)
+    (ledgerIdsAreUnique : CompletedOperationIdsUnique state)
     (journalMatches : state.journal = some entry)
     (isInbound : entry.kind = .inboundApplicationMessage)
     (isPublished : state.phase = .published)
@@ -805,6 +809,8 @@ theorem acknowledged_inbound_retry_resumes_without_redelivery
 theorem acknowledged_outbound_retry_resumes_without_redelivery
     (state : ProfileState)
     (entry : TransitionJournal)
+    (ledgerIsDurable : state.completedLedgerDurable = true)
+    (ledgerIdsAreUnique : CompletedOperationIdsUnique state)
     (journalMatches : state.journal = some entry)
     (isOutbound : entry.kind = .outboundApplicationMessage)
     (isPublished : state.phase = .published)
@@ -861,10 +867,21 @@ theorem matching_completed_retry_never_executes_again
     (noJournal : state.journal = none)
     (isReady : state.phase = .ready)
     (ledgerIsDurable : state.completedLedgerDurable = true)
+    (ledgerIdsAreUnique : CompletedOperationIdsUnique state)
     (ledgerStartsWithEntry : state.completedOperations = entry :: remaining) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .alreadyCompleted := by
   simp [retryDisposition, noJournal, isReady, ledgerIsDurable,
     ledgerStartsWithEntry, findCompletedOperation]
+
+theorem nonUniqueCompletedLedger_fails_closed
+    (state : ProfileState)
+    (operationId : Nat)
+    (kind : OperationKind)
+    (requestCommitment : Nat)
+    (ledgerIsDurable : state.completedLedgerDurable = true)
+    (ledgerIdsAreNotUnique : ¬ CompletedOperationIdsUnique state) :
+    retryDisposition state operationId kind requestCommitment = .recoveryRequired := by
+  simp [retryDisposition, ledgerIsDurable, ledgerIdsAreNotUnique]
 
 end SecureCommunications.MlsTransitionLifecycle
