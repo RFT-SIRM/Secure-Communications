@@ -840,6 +840,19 @@ class RepositoryStructureTests(unittest.TestCase):
             "failed_anchor_outcome_is_unavailable",
             "recovery_required_is_not_usable",
             "inbound_completion_requires_relay_ack",
+            "inductive RetryDisposition",
+            "structure CompletedOperation",
+            "def retryDisposition",
+            "def findCompletedOperation",
+            "completedLedgerDurable : Bool",
+            "applicationAcknowledged : Bool",
+            "relayDeliveryAcknowledged : Bool",
+            "| acknowledgeApplication",
+            "| acknowledgeOutboundDelivery",
+            "outbound_completion_requires_delivery_receipt",
+            "transition_preserves_completed_operation_tombstones",
+            "inbound_relay_acknowledgement_requires_application_ack",
+            "outbound_delivery_receipt_requires_result_release",
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, model)
@@ -853,6 +866,8 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("does not persist this journal", profile_design)
         self.assertIn("recoveryrequired", journal)
         self.assertIn("older database must never be opened as current", journal)
+        self.assertIn("already completed", journal)
+        self.assertIn("consuming application has confirmed durable handling", journal)
         self.assertIn("it is not a proof that the existing rust client refines the model", model_docs)
         self.assertIn("abstract per-transition mls anchor-journal model", changelog)
 
