@@ -176,7 +176,7 @@ fn persistent_profiles_reject_credential_label_reuse_with_different_keys() {
 
     let mut alice = open_profile(&alice_directory, b"alice-device-1").expect("open Alice");
     let bob = open_profile(&bob_directory, b"bob-device-1").expect("open Bob");
-    let mut impostor_bob = open_profile(&impostor_bob_directory, b"bob-device-1")
+    let impostor_bob = open_profile(&impostor_bob_directory, b"bob-device-1")
         .expect("open same-label Bob impostor");
     let bob_pin = bob.credential_pin().expect("export real Bob pin");
     let impostor_key_package = impostor_bob
