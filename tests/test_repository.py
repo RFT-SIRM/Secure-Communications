@@ -397,8 +397,11 @@ class RepositoryStructureTests(unittest.TestCase):
         end = source.index("\nimpl<P> MlsClient", start)
         implementation = source[start:end]
         open_start = implementation.index("pub fn open(")
-        keyring_start = implementation.index("pub fn open_with_system_keyring(", open_start)
-        default_open = implementation[open_start:keyring_start]
+        development_doc = implementation.index(
+            "/// Open or create a profile with an environment-supplied key for development only.",
+            open_start,
+        )
+        default_open = implementation[open_start:development_doc]
         self.assertIn("Self::open_with_system_keyring(data_directory, identity)", default_open)
         self.assertNotIn("SIRM_MLS_STORAGE_KEY_HEX", default_open)
         self.assertIn("pub fn open_with_development_key(", implementation)
