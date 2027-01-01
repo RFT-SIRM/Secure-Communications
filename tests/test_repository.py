@@ -696,9 +696,9 @@ class RepositoryStructureTests(unittest.TestCase):
     def test_mls_ready_transition_theorem_requires_bound_exact_journal(self) -> None:
         model = (ROOT / "formal" / "identity-lifecycle" / "MlsTransitionLifecycle.lean").read_text(encoding="utf-8")
         theorem_start = model.index("theorem ready_transition_from_prepared_or_recovery_requires_bound_exact_journal")
-        theorem_end = model.find("\\n\\ntheorem ", theorem_start + 1)
+        theorem_end = model.find("\n\ntheorem ", theorem_start + 1)
         theorem = model[theorem_start:] if theorem_end == -1 else model[theorem_start:theorem_end]
-        self.assertIn("state.phase = .prepared \\u2228 state.phase = .recoveryRequired", theorem)
+        self.assertIn("state.phase = .prepared ∨ state.phase = .recoveryRequired", theorem)
         self.assertIn("entry.profileCommitment = state.profileCommitment", theorem)
         self.assertIn("entry.toGeneration = entry.fromGeneration + 1", theorem)
 
