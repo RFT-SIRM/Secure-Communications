@@ -106,7 +106,8 @@ impl SqliteMlsProvider {
         let database_path = data_directory.join("mls-state.sqlite3");
         let new_database = prepare_private_file(&database_path).map_err(MlsClientError::new)?;
 
-        let mut connection = open_sqlcipher_database(&database_path).map_err(MlsClientError::new)?;
+        let mut connection =
+            open_sqlcipher_database(&database_path).map_err(MlsClientError::new)?;
 
         // SQLCipher keying must be the first database operation. The key is
         // encoded only as hexadecimal SQL syntax and both temporary strings
@@ -449,12 +450,14 @@ mod tests {
 
         let target = directory.join("target.sqlite3");
         let link = directory.join("profile.sqlite3");
-        fs::write(&target, b"must not be opened through a symlink")
-            .expect("write sentinel target");
+        fs::write(&target, b"must not be opened through a symlink").expect("write sentinel target");
         symlink(&target, &link).expect("create database symlink");
 
         let result = open_sqlcipher_database(&link);
-        assert!(result.is_err(), "SQLite must reject a symlink database path");
+        assert!(
+            result.is_err(),
+            "SQLite must reject a symlink database path"
+        );
         assert_eq!(
             fs::read(&target).expect("read sentinel target"),
             b"must not be opened through a symlink",
