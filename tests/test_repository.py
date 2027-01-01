@@ -630,7 +630,7 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("recoveryrequired", design)
         self.assertIn("backup older than anchor", design)
         self.assertIn("profilelifecycle.lean", model_docs)
-        self.assertIn("boolean evidence fields are assumptions", model_docs)
+        self.assertIn("durability booleans are assumptions", model_docs)
         self.assertIn("persistent mls profile lifecycle design", changelog)
 
 if __name__ == "__main__":
