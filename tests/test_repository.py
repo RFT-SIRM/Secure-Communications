@@ -683,5 +683,56 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("durability booleans are assumptions", model_docs)
         self.assertIn("persistent mls profile lifecycle design", changelog)
 
+    def test_mls_transition_journal_model_has_fail_closed_visibility_boundaries(self) -> None:
+        model = (ROOT / "formal" / "identity-lifecycle" / "MlsTransitionLifecycle.lean").read_text(encoding="utf-8")
+        lakefile = (ROOT / "formal" / "identity-lifecycle" / "lakefile.toml").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github" / "workflows" / "identity-lifecycle-formal.yml").read_text(encoding="utf-8")
+        ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        release_workflow = (ROOT / ".github" / "workflows" / "release-assets.yml").read_text(encoding="utf-8")
+        journal = (ROOT / "docs" / "MLS_TRANSITION_JOURNAL.md").read_text(encoding="utf-8").lower()
+        profile_design = (ROOT / "docs" / "PERSISTENT_PROFILE_LIFECYCLE.md").read_text(encoding="utf-8").lower()
+        model_docs = (ROOT / "docs" / "IDENTITY_LIFECYCLE_FORMAL_MODEL.md").read_text(encoding="utf-8").lower()
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").lower()
+
+        self.assertIn(
+            'defaultTargets = ["IdentityLifecycle", "ProfileLifecycle", "AnchorContract", "MlsTransitionLifecycle"]',
+            lakefile,
+        )
+        for marker in (
+            "inductive TransitionStep",
+            "| prepare",
+            "| advanceAnchor",
+            "| recordAnchorAdvance",
+            "| publish",
+            "| releaseResult",
+            "| acknowledgeRelay",
+            "| complete",
+            "| anchorOutcomeUnknown",
+            "| resolveUnknownUnchanged",
+            "| resolveUnknownAdvanced",
+            "| resolveUnknownUnexpected",
+            "| resumePreparedAfterAnchorAdvance",
+            "| failClosedAnchored",
+            "result_release_requires_publication",
+            "relay_acknowledgement_requires_publication",
+            "failed_anchor_outcome_is_unavailable",
+            "recovery_required_is_not_usable",
+            "inbound_completion_requires_relay_ack",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, model)
+        self.assertNotRegex(model, r"\\b(?:sorry|admit|axiom)\\b")
+        self.assertIn("axiom-audit-root: MlsTransitionLifecycle", workflow)
+        self.assertIn('"docs/MLS_TRANSITION_JOURNAL.md"', workflow)
+        self.assertIn('"docs/MLS_TRANSITION_JOURNAL.md"', ci)
+        self.assertIn('"formal/identity-lifecycle/MlsTransitionLifecycle.lean"', ci)
+        self.assertIn('"docs/MLS_TRANSITION_JOURNAL.md"', release_workflow)
+        self.assertIn('"formal/identity-lifecycle/MlsTransitionLifecycle.lean"', release_workflow)
+        self.assertIn("does not implement a journal", profile_design)
+        self.assertIn("recoveryrequired", journal)
+        self.assertIn("never reopen the old database as current", journal)
+        self.assertIn("is not a rust implementation-refinement proof", model_docs)
+        self.assertIn("formal per-transition mls anchor-journal model", changelog)
+
 if __name__ == "__main__":
     unittest.main()
