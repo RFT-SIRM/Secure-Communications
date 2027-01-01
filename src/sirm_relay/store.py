@@ -391,6 +391,14 @@ class RelayStore:
         with self._transaction(write=True) as con:
             self._authorized(con, mailbox_id, reader_token, "reader", now)
             self._prune(con, now)
+            existing = con.execute(
+                "SELECT acknowledged FROM messages WHERE mailbox_id = ? AND sequence = ?",
+                (mailbox_id, sequence),
+            ).fetchone()
+            if existing is None:
+                return False
+            if existing["acknowledged"]:
+                return True
             cur = con.execute(
                 """UPDATE messages SET envelope = NULL, acknowledged = 1
                    WHERE mailbox_id = ? AND sequence = ? AND acknowledged = 0""",
