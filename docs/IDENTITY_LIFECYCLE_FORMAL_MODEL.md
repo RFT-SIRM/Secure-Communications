@@ -55,3 +55,14 @@ This module also deliberately leaves the anchor provider and backup cryptography
 The third abstract module, [AnchorContract.lean](../formal/identity-lifecycle/AnchorContract.lean), defines the provider boundary for strict restore. It distinguishes TPM NV counters and an independent remote witness from local files, OS credential stores, and unavailable providers. Strict restore requires a trusted backend and exact profile-commitment and generation equality. The checkpoint-advance relation preserves the profile commitment and advances the generation by exactly one.
 
 The backend classification is an explicit assumption of this model. Lean does not prove that a physical TPM is provisioned correctly, that a TPM NV operation is crash-safe on a particular device, that a remote log is honest or non-equivocating, or that a witness quorum is independent. The model also does not establish that the current Rust client performs an anchor operation for each MLS state transition.
+
+
+## Per-transition MLS journal model
+
+The fourth abstract module, [MlsTransitionLifecycle.lean](../formal/identity-lifecycle/MlsTransitionLifecycle.lean), models the journal protocol required before anti-rollback can cover MLS state changes. It distinguishes outbound and inbound application messages, KeyPackage operations, Welcome acceptance, Commit/proposal application, and credential/profile-key changes.
+
+The transition relation separates durable preparation, external anchor advancement, authenticated read-back, database publication, result release, relay acknowledgement, and journal retirement. It also distinguishes a command with an unknown outcome from a confirmed unchanged or confirmed advanced anchor value. Unknown or unexpected outcomes remain fail-closed; a confirmed target value resumes the same staged operation rather than creating a replacement.
+
+The model's result-release and relay-acknowledgement transitions require publication at the anchored generation. Completing an inbound operation requires that the relay acknowledgement condition is satisfied. A profile returns to Ready only after the operation is fully reconciled.
+
+This model does not implement a journal, staged database, hardware provider, cross-process lease, SQLCipher transaction, relay acknowledgement, or result-release mechanism. Its durability predicates and commitments are abstract assumptions. It is not a proof that the existing Rust client refines the model. The protocol and implementation gates are documented in [Per-Transition MLS Anchor Journal](MLS_TRANSITION_JOURNAL.md).
