@@ -136,7 +136,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Application messages are MLS-encrypted before they reach the relay.
     let alice_ciphertext = alice.create_application_message(b"Hello from Alice")?;
     relay.send_envelope(
-        &alice_writer,
+        &bob_writer,
         &alice_ciphertext,
         "00000000000000000000000000000003",
     )?;
@@ -149,7 +149,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let bob_ciphertext = bob.create_application_message(b"Hello from Bob")?;
     relay.send_envelope(
-        &bob_writer,
+        &alice_writer,
         &bob_ciphertext,
         "00000000000000000000000000000004",
     )?;
