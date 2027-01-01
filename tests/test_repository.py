@@ -721,18 +721,18 @@ class RepositoryStructureTests(unittest.TestCase):
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, model)
-        self.assertNotRegex(model, r"\\b(?:sorry|admit|axiom)\\b")
+        self.assertNotRegex(model, r"\b(?:sorry|admit|axiom)\b")
         self.assertIn("axiom-audit-root: MlsTransitionLifecycle", workflow)
         self.assertIn('"docs/MLS_TRANSITION_JOURNAL.md"', workflow)
         self.assertIn('"docs/MLS_TRANSITION_JOURNAL.md"', ci)
         self.assertIn('"formal/identity-lifecycle/MlsTransitionLifecycle.lean"', ci)
         self.assertIn('"docs/MLS_TRANSITION_JOURNAL.md"', release_workflow)
         self.assertIn('"formal/identity-lifecycle/MlsTransitionLifecycle.lean"', release_workflow)
-        self.assertIn("does not implement a journal", profile_design)
+        self.assertIn("does not persist this journal", profile_design)
         self.assertIn("recoveryrequired", journal)
-        self.assertIn("never reopen the old database as current", journal)
-        self.assertIn("is not a rust implementation-refinement proof", model_docs)
-        self.assertIn("formal per-transition mls anchor-journal model", changelog)
+        self.assertIn("old database must never be opened as current", journal)
+        self.assertIn("it is not a proof that the existing rust client refines the model", model_docs)
+        self.assertIn("abstract per-transition mls anchor-journal model", changelog)
 
 if __name__ == "__main__":
     unittest.main()
