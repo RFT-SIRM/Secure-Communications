@@ -568,7 +568,7 @@ class RepositoryStructureTests(unittest.TestCase):
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").lower()
 
         self.assertEqual(toolchain.strip(), "leanprover/lean4:v4.37.1")
-        self.assertEqual(lake_manifest["name"], "sirm-identity-lifecycle")
+        self.assertEqual(lake_manifest["name"], "SirmIdentityLifecycle")
         self.assertEqual(lake_manifest["packages"], [])
         self.assertIn('name = "IdentityLifecycle"', lakefile)
         for marker in (
