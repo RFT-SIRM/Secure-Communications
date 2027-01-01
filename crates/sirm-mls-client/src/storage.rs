@@ -296,8 +296,7 @@ fn lock_profile(data_directory: &Path) -> Result<(File, PathBuf)> {
 
     // Resolve parent-directory aliases (for example macOS /var -> /private/var)
     // once, then use this same physical path for locking, key lookup, and SQLite.
-    let canonical_directory =
-        fs::canonicalize(data_directory).map_err(MlsClientError::new)?;
+    let canonical_directory = fs::canonicalize(data_directory).map_err(MlsClientError::new)?;
     let lock_path = canonical_directory.join("mls-profile.lock");
     prepare_private_file(&lock_path).map_err(MlsClientError::new)?;
     let lock_file = OpenOptions::new()
@@ -741,8 +740,8 @@ mod tests {
 
     #[test]
     fn keyring_account_is_stable_and_does_not_embed_the_identity_label() {
-        let directory = fs::canonicalize(std::env::temp_dir())
-            .expect("canonicalize temporary directory");
+        let directory =
+            fs::canonicalize(std::env::temp_dir()).expect("canonicalize temporary directory");
         let identity = b"private-identity-label";
         let first = profile_keyring_account(&directory, identity).expect("derive account");
         let second = profile_keyring_account(&directory, identity).expect("derive account again");
