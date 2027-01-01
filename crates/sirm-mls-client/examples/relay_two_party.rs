@@ -80,16 +80,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let alice_key = new_profile_key()?;
     let bob_key = new_profile_key()?;
 
-    let mut alice = PersistentMlsClient::open_with_key(
-        alice_profile.path(),
-        b"alice-device-1",
-        &alice_key,
-    )?;
-    let mut bob = PersistentMlsClient::open_with_key(
-        bob_profile.path(),
-        b"bob-device-1",
-        &bob_key,
-    )?;
+    let mut alice =
+        PersistentMlsClient::open_with_key(alice_profile.path(), b"alice-device-1", &alice_key)?;
+    let mut bob =
+        PersistentMlsClient::open_with_key(bob_profile.path(), b"bob-device-1", &bob_key)?;
     let alice_pin = alice.credential_pin()?;
     let bob_pin = bob.credential_pin()?;
 
