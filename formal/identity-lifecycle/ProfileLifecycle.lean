@@ -258,8 +258,8 @@ theorem anchored_crash_without_durable_stage_fails_closed
   cases transition with
   | abortUnanchoredPreparation _ h _ _ =>
       simp [h] at isAnchored
-  | resumeAnchoredPreparation _ h _ _ _ _ _ _ =>
-      simp [h] at stageUnavailable
+  | resumeAnchoredPreparation _ _ _ _ hKey hDatabase hJournal _ =>
+      simp [hKey, hDatabase, hJournal] at stageUnavailable
   | failClosedAfterAnchoring _ _ =>
       rfl
   | finishPublishedCleanup _ h _ _ _ _ _ =>
