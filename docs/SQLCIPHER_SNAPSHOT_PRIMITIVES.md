@@ -11,7 +11,7 @@ The integration tests in `crates/sirm-mls-client/tests/sqlcipher_snapshot.rs` ex
 1. **Online Backup API, same cipher settings:** an encrypted source in WAL mode is copied to an already-open encrypted destination connection. The source and destination use different 256-bit raw keys, while retaining the same SQLCipher page/KDF settings. The test verifies that WAL-visible rows are present after closing and reopening the destination with its own key, and that a wrong key is rejected. It uses rusqlite's low-level `Backup::new` API so the destination connection can be keyed before the backup begins.
 2. **`sqlcipher_export()`, changed cipher settings:** an encrypted source is attached to a separately keyed destination database. The test changes the destination page size from the source default to 8192 bytes, exports the schema and data, explicitly restores `user_version`, detaches, and reopens the destination with its new key and page-size setting. It verifies both the copied payload and wrong-key rejection.
 
-The `rusqlite` `backup` feature is enabled only to expose the low-level backup API. The convenience `Connection::backup(path)` opens the destination itself; it is not used here because the destination must be explicitly opened and keyed first.
+The `rusqlite` `backup` feature is enabled only as a dev-dependency, so the low-level backup API is not enabled in ordinary application builds. The convenience `Connection::backup(path)` opens the destination itself; it is not used here because the destination must be explicitly opened and keyed first.
 
 ## Selection rule for future implementation
 
