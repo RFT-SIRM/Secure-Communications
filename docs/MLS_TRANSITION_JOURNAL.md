@@ -37,7 +37,7 @@ The journal's `operationId` is a durable idempotency key, not merely a trace ide
 ### Retry and acknowledgement semantics
 
 - First use of an identifier may perform one MLS state transition and must atomically persist its request commitment, exact result, and target local generation with the MLS state.
-- Repeating the same identifier with the same operation kind and request commitment returns the previously persisted result. It must not invoke OpenMLS again or advance the profile generation a second time.
+- Repeating the same identifier with the same operation kind and request commitment while its published result is still pending returns the previously persisted result. It must not invoke OpenMLS again or advance the profile generation a second time. Once the required application or relay acknowledgement completes, a later retry returns an `already completed` outcome from the retained tombstone; it must not re-execute the MLS operation or redeliver retired plaintext/ciphertext.
 - Reusing an identifier with a different operation kind or request commitment is an idempotency conflict. The operation must fail without modifying MLS state or replacing the original record.
 - An outbound result remains in the durable outbox until the relay has returned an accepted delivery receipt. A retry before that acknowledgement resubmits the exact stored ciphertext with the same relay idempotency key. A timeout is an unknown delivery outcome, not proof of rejection.
 - An inbound plaintext result remains recoverable until the consuming application confirms that it has durably handled the result. The application acknowledgement and relay acknowledgement are separate effects: the relay item is acknowledged only after the local result has been durably consumed. If the process stops between those effects, recovery must recognize the already-acknowledged local operation and finish the relay acknowledgement without reprocessing the MLS message.
@@ -48,7 +48,7 @@ The relay currently retains its own idempotency record only for its configured m
 
 ### Formal and implementation boundary
 
-The current Lean transition model binds an operation identifier and request/result commitments to the in-flight journal, but it does not yet model a completed-operation ledger, duplicate-request lookup, idempotency conflicts, tombstone retention, the consuming application's acknowledgement, or the outbound relay-delivery receipt. Those properties must be added to the formal model before the Rust outbox API is considered a refinement of it.
+The Lean transition model now represents completed-operation tombstones, pending-retry classification, idempotency conflicts, application acknowledgement for inbound plaintext, and outbound relay-delivery receipts. This remains an abstract model: it does not prove that the Rust runtime, SQLite durability, or relay integration refines these transitions.
 
 The first runtime increment should cover outbound and inbound application messages only. KeyPackage creation/consumption, Welcome acceptance, Commit/proposal application, and credential/profile-key changes remain separate operation classes and must receive equivalent idempotent recovery semantics before strict per-transition anchoring is enabled. The SQLCipher-backed operation ledger alone does not detect restoration of an older valid profile snapshot and must not be described as anti-rollback protection.
 
