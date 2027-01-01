@@ -700,6 +700,8 @@ class RepositoryStructureTests(unittest.TestCase):
         )
         for marker in (
             "inductive TransitionStep",
+            "writerLeaseHeld : Bool",
+            "transition_preserves_exclusive_writer_lease",
             "| prepare",
             "| advanceAnchor",
             "| recordAnchorAdvance",
