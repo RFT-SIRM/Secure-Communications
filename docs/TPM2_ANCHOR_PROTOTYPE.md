@@ -61,7 +61,7 @@ Therefore, deleting and redefining the same NV public area on the same conformin
 
 This lifetime guarantee is scoped to the same physical TPM. A replacement TPM can expose an NV index with the same public Name but have an unrelated counter history. The TPM Name does not attest physical device identity. A hardware replacement, changed TPM endpoint, loss of the independently pinned TPM identity, or an unverified reset/reprovisioning event therefore requires the separate TPM identity/re-enrollment procedure. Do not silently attach a profile to a different TPM merely because the NV Name matches.
 
-The transport deliberately does not reject TPMA_NV_CLEAR_STCLEAR: TCG Rev. 1.83 says this attribute has no effect on a Counter NV Index and may be SET or CLEAR. The strict profile instead requires TPMA_NV_ORDERLY CLEAR, because only that provides immediate NV persistence on each increment.
+The transport deliberately does not reject TPMA_NV_CLEAR_STCLEAR. Section 37.2.6.3 of TCG Rev. 1.83 says this attribute has no effect on a Counter NV Index and may be SET or CLEAR; an earlier general paragraph in the same revision says it cannot be SET for a counter. Because these statements are inconsistent, this adapter does not impose its own acceptance rule or normalize the bit and leaves the TPM to validate the public area. The strict profile instead requires TPMA_NV_ORDERLY CLEAR, because only that provides immediate NV persistence on each increment.
 
 ## References
 
