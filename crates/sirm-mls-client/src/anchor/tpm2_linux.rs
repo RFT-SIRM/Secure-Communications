@@ -16,9 +16,7 @@ use tss_esapi::{
     constants::NvIndexType,
     handles::{NvIndexHandle, NvIndexTpmHandle, TpmHandle},
     interface_types::{
-        algorithm::HashingAlgorithm,
-        resource_handles::NvAuth,
-        session_handles::AuthSession,
+        algorithm::HashingAlgorithm, resource_handles::NvAuth, session_handles::AuthSession,
     },
     structures::Auth,
     tcti_ldr::TctiNameConf,
@@ -105,9 +103,9 @@ impl LinuxTpm2NvCounter {
             })?;
         let index_handle = NvIndexHandle::from(object_handle);
 
-        let (public, actual_name) = context
-            .nv_read_public(index_handle)
-            .map_err(|error| Tpm2TransportError::new(format!("read TPM NV public area: {error}")))?;
+        let (public, actual_name) = context.nv_read_public(index_handle).map_err(|error| {
+            Tpm2TransportError::new(format!("read TPM NV public area: {error}"))
+        })?;
 
         if public.nv_index() != tpm_index {
             return Err(Tpm2TransportError::new(
@@ -238,6 +236,11 @@ impl NvCounterTransport for LinuxTpm2NvCounter {
         self.set_password_session();
         self.context
             .nv_increment(NvAuth::NvIndex(self.index_handle), self.index_handle)
-            .map_err(|error| format!("TPM2_NV_Increment for index 0x{:08x}: {error}", self.nv_index))
+            .map_err(|error| {
+                format!(
+                    "TPM2_NV_Increment for index 0x{:08x}: {error}",
+                    self.nv_index
+                )
+            })
     }
 }
