@@ -2,7 +2,7 @@
 
 ## Status
 
-**Architecture decision proposal; no runtime implementation is approved by this record.** This is the next design gate after the persistent-profile lifecycle state model. It resolves which mechanisms are technically plausible and defines the contract that a future provider and backup implementation must satisfy. Platform-specific TPM behavior and restore authorization still require implementation testing and review.
+**Architecture decision proposal; no runtime implementation is approved by this record.** This is the next design gate after the persistent-profile lifecycle state model. It defines a platform capability contract and evaluates interoperable backup-container candidates. Platform-specific TPM behavior, backup cryptographic strength, and restore authorization still require implementation testing and review.
 
 The current main branch remains an experimental classical two-member MLS client. SQLCipher page authentication does not detect restoration of an older, internally valid database snapshot.
 
@@ -14,7 +14,7 @@ The encrypted SQLite profile contains OpenMLS storage. The client stores its MLS
 
 The existing identity/device enrollment record remains explicitly unapproved. Its authorization authority, root/device hierarchy, and authenticated recovery protocol have not been selected. This is a hard dependency for cross-device profile restore.
 
-## 2. Decision: anti-rollback anchor contract
+## 2. Anti-rollback anchor decision
 
 A strict anti-rollback provider must expose an authenticated per-profile monotonic generation. It must support an atomic compare-and-advance operation that accepts only the caller's expected current generation and the exact next generation. A local file, SQLite row, SQLCipher metadata field, OS keyring secret, or backup copy is not an anchor: these can be restored together with the database snapshot they are meant to validate.
 
@@ -27,10 +27,10 @@ The abstract provider contract is:
 
 ### Platform capability assessment
 
-| Platform/mechanism | What the public mechanism provides | Decision |
+| Platform/mechanism | Publicly documented capability | Decision |
 |---|---|---|
-| macOS Secure Enclave / secure storage | Apple documents internal Secure Enclave anti-replay values and secure-storage counter mechanisms. These protect Apple-controlled Secure Enclave state and lockboxes; they are not documented as an arbitrary application-facing per-profile monotonic generation API. | Do not treat Keychain or Secure Enclave internals as an application monotonic-counter API. For strict portable restore, macOS needs an independent witness service or a separately documented Apple-supported API with equivalent semantics. |
-| Windows TPM 2.0 NV counter | TCG defines NV counter indices that are incremented through TPM2_NV_Increment. Windows TPM Base Services provides an application API for submitting TPM commands. This is a viable backend candidate on machines where a usable TPM 2.0 is present and the application's index can be provisioned and authorized. | Candidate backend only. Probe capabilities, provision under an explicit authorization policy, test TPM clear/reset, access denial, NV capacity, hardware/virtual-machine behavior, write throttling, and crash recovery. A successful TBS submission alone is not proof that the TPM command succeeded. |
+| macOS Secure Enclave / secure storage | Apple documents internal anti-replay values and secure-storage counter mechanisms that protect Secure Enclave state and lockboxes. These are not documented as an arbitrary application-facing per-profile monotonic-generation API. | Do not treat Keychain or Secure Enclave internals as an application monotonic-counter API. For strict portable restore, macOS needs an independent witness service or a separately documented Apple-supported API with equivalent semantics. |
+| Windows TPM 2.0 NV counter | TCG defines NV counter indices that are incremented through TPM2_NV_Increment. Windows TPM Base Services provides an application API for submitting TPM commands. | Candidate backend only. Probe capabilities, provision under an explicit authorization policy, test TPM clear/reset, access denial, NV capacity, hardware/virtual-machine behavior, write throttling, and crash recovery. A successful TBS submission alone is not proof that the TPM command succeeded. |
 | Linux TPM 2.0 NV counter | TPM 2.0 defines the same NV counter semantics; tpm2-tools exposes NV index definition, read, and increment operations. | Candidate backend only. Test supported TPM/TSS stacks, access control, provisioning, NV capacity, clear/reset, distro differences, and vTPM behavior. Absence or denied access must be explicit, not silently replaced by a file counter. |
 | Remote append-only witness | Can provide a common cross-platform checkpoint if the service is independent of the relay, authenticates the profile, enforces compare-and-advance, and supplies signed receipts and verifiable log consistency. | Required architecture candidate for macOS and cross-device portability. A single ordinary server signature is not enough against equivocation: the service needs append-only consistency proofs and independent witness/cosigning policy. No such service is implemented in this repository. |
 | OS credential store / local file / relay database | Stores secrets or mutable data, but does not by itself provide an application-visible monotonic generation that survives restoration of the same storage domain. | Not an anti-rollback backend. |
@@ -53,24 +53,32 @@ Strict mode has an explicit availability cost: if neither a TPM anchor nor an au
 
 The existing relay is not a suitable witness. It is a single-node transport service, is controlled by a different trust boundary, and its own database/snapshots can be restored. The witness service must have separate signing keys, administration, storage, and recovery policy.
 
-## 3. Decision: backup envelope
+## 3. Backup envelope assessment
 
-The preferred v1 backup envelope is the interoperable age age-encryption.org/v1 passphrase format, implemented through a maintained, reviewed age-compatible library rather than a project-written cipher or stream construction.
+The current interoperable candidate is the age file format, using the age-encryption.org/v1 wire format and a pinned implementation that supports the exact recipient type selected for the project. This is a **candidate for evaluation, not an approved product backup profile**.
 
-The proposed v1 profile is:
+The age v1 format provides:
+- a fresh 16-byte random file key per backup;
+- a header that wraps the file key for one or more recipients and authenticates the header;
+- HKDF-SHA-256 derivation of a 256-bit payload key;
+- ChaCha20-Poly1305 authenticated streaming in 64 KiB chunks, with a final-chunk marker that detects truncation;
+- a passphrase recipient based on scrypt, using a fresh 16-byte salt and the parameters r = 8, p = 1, dkLen = 32.
 
-- scrypt password KDF from RFC 7914, with work factor logN = 18 (N = 2^18), r = 8, p = 1;
-- a fresh 16-byte scrypt salt for each backup;
-- the age v1 random 128-bit file key, never reused between backup files;
-- the age v1 HKDF-SHA-256 payload-key derivation;
-- ChaCha20-Poly1305 AEAD as specified by RFC 8439, with age's 64 KiB authenticated streaming chunks and final-chunk marker;
-- the age v1 header MAC and recipient-stanza validation as specified by the age v1 file-format document.
+The age scrypt recipient example uses logN = 18. That corresponds to N = 2^18 and approximately 256 MiB of scrypt working memory when r = 8. This is a significant client-side memory cost and must be benchmarked on target desktop and future mobile devices. The app must reject unsupported work factors before starting KDF work; the chosen profile must not allow attacker-controlled KDF resource growth. The age format requires the scrypt stanza to be the only stanza in the header, so passphrase wrapping cannot be combined with a second recipient type in that file.
 
-This choice avoids writing a custom KDF, nonce schedule, chunked AEAD framing, or truncation-detection protocol. The application must bound decryption KDF work before allocating memory; for this proposed profile, it emits and accepts logN = 18 only. The passphrase recipient must be the only recipient stanza. Unknown recipient types, multiple scrypt stanzas, malformed salts, non-canonical header encodings, truncated streams, and missing final authentication must fail closed. Decryption must read through the final chunk and verify terminal authentication before a restore can begin.
+### Post-quantum boundary
 
-**Cryptographic limit:** age v1 uses a 128-bit random file key. Its payload key is derived to 256 bits, but that does not change the 128-bit entropy of the file key. This is a classical 128-bit symmetric profile, not a post-quantum backup claim. It is suitable only as a candidate for the current classical prototype's scope. Before any product claim of long-term post-quantum backup confidentiality, the backup envelope must be re-evaluated for a format with a 256-bit random file key or a separately reviewed PQ-capable backup format. Do not describe age v1 passphrase backups as post-quantum.
+The current age v1.1.0 specification and age v1.4.0 release add a hybrid ML-KEM-768 + X25519 recipient type (X-Wing family). The Rust age 0.13.0 API exposes a post-quantum recipient module. This improves the recipient/key-wrapping side against a future quantum attack on X25519, provided both sides use the PQ recipient and the exact implementation is compatible.
 
-The Rust age crate is documented as an age v1-compatible streaming implementation, but the currently surfaced release is beta/pre-1.0. No age dependency is added in this design increment. Implementation must pin and review an exact version (or another interoperable implementation), audit its license and dependency tree, benchmark its memory use on target devices, and verify interoperability against the reference age and rage implementations before adoption.
+However, the age file format still specifies a **128-bit random file key**. Its derived payload key is 256 bits, but HKDF cannot increase the entropy of the 128-bit file key. Therefore the hybrid recipient does not create a 256-bit symmetric content-key profile. The scrypt passphrase recipient also does not use a post-quantum KEM. Do not describe an age v1 backup as meeting a 256-bit post-quantum symmetric-security target.
+
+Decision:
+- age v1.4.0 with the hybrid PQ recipient is a strong interoperability candidate for further evaluation;
+- age passphrase/scrypt mode is a classical recovery candidate and must be labeled as such;
+- neither mode is approved as the final long-term backup profile until the project defines its symmetric security target and decides whether 128-bit file-key entropy is acceptable;
+- if the required target is 256-bit symmetric key entropy, select a reviewed format/library that actually uses a 256-bit random content key. Do not modify age's fixed file-key size or invent a custom streaming AEAD construction.
+
+The Rust age crate is documented as an age-compatible streaming implementation and exposes a PQ recipient API, but the exact crate and version must still be reviewed for license, transitive dependencies, parser behavior, platform support, and interoperation with the official Go age and rage implementations. No age dependency is added in this design increment.
 
 ## 4. Backup contents and restore boundary
 
@@ -81,12 +89,12 @@ The backup operation must not export the existing OS keyring profile key. The pr
 1. Generate a fresh one-use 256-bit SQLCipher snapshot key in zeroizing memory.
 2. Use SQLite's online backup API to create a transactionally consistent staged SQLCipher snapshot under that one-use key.
 3. Checkpoint/close the staged database, verify its SQLCipher pages and profile metadata, and calculate the snapshot digest and byte length.
-4. Stream an encrypted payload through age v1 containing a bounded manifest, the one-use snapshot key, and the staged database bytes. The entire payload, including the key and manifest, is protected by age.
-5. Remove the staged database and key only after the age writer has completed its final authenticated chunk, the destination file has been synced, and the export result has been verified.
+4. Stream an encrypted payload through the selected envelope containing a bounded manifest, the one-use snapshot key, and the staged database bytes. The entire payload, including the key and manifest, is protected by the envelope.
+5. Remove the staged database and key only after the encrypted writer has completed its final authenticated chunk, the destination file has been synced, and the export result has been verified.
 
-Restore must decrypt and authenticate the complete age stream into a private staging location, validate the manifest and snapshot digest, check the live anti-rollback anchor, open the staged SQLCipher snapshot with the one-use snapshot key, and copy it into a fresh SQLCipher profile protected by a newly generated local OS-keyring key. The old profile keyring item is not exported or reused.
+Restore must decrypt and authenticate the complete stream into a private staging location, validate the manifest and snapshot digest, check the live anti-rollback anchor, open the staged SQLCipher snapshot with the one-use snapshot key, and copy it into a fresh SQLCipher profile protected by a newly generated local OS-keyring key. The old profile keyring item is not exported or reused.
 
-The complete SQLCipher image includes the MLS signing private key and ratchet/group secrets. Therefore this package is a **full logical-device recovery artifact**, not a data-only export. It must not be presented as a method for adding a device or moving a profile concurrently to another device. Anyone possessing the backup and passphrase can potentially recreate the same MLS device identity. Cross-device restore is blocked until authenticated device enrollment, source-device revocation, and recovery authorization are designed and implemented. The current MlsCredentialPin is not sufficient authorization for this operation.
+The complete SQLCipher image includes the MLS signing private key and ratchet/group secrets. Therefore this package is a **full logical-device recovery artifact**, not a data-only export. It must not be presented as a method for adding a device or moving a profile concurrently to another device. Anyone possessing the backup and recovery secret can potentially recreate the same MLS device identity. Cross-device restore is blocked until authenticated device enrollment, source-device revocation, and recovery authorization are designed and implemented. The current MlsCredentialPin is not sufficient authorization for this operation.
 
 Backup restore must also remain blocked when the trusted anchor is unavailable, has been reset, or cannot establish the latest generation. A password-valid, internally authenticated backup is not proof that it is the latest profile state.
 
@@ -102,13 +110,13 @@ The model assumes that a backend classified as monotonic actually satisfies its 
 2. **Remote witness design:** specify the service trust roots, signed checkpoint format, append-only log, consistency proof, independent witness/cosigner model, privacy-preserving profile identifier, availability policy, and disaster recovery. Do not reuse the relay's administrator token or database as the witness.
 3. **Per-transition journal:** refine the formal model for every MLS state-changing operation, including staging, anchor compare-and-advance, publication, crash recovery, and the exact point at which messages/plaintext/relay acknowledgements may become externally visible.
 4. **Device restore authorization:** approve and implement the identity/device enrollment, revocation, and recovery ceremony before allowing a full MLS profile image to be restored to a different device.
-5. **Age compatibility and parser tests:** verify reference age/rage interoperability; reject KDF work factors outside the selected profile, multiple passphrase stanzas, malformed headers, truncation, reordered/truncated chunks, altered final markers, incorrect passphrases, and oversized inputs.
+5. **Age compatibility and parser tests:** verify official age/rage interoperability; reject KDF work factors outside the selected profile, multiple passphrase stanzas, malformed headers, truncation, reordered/truncated chunks, altered final markers, incorrect passphrases, and oversized inputs.
 6. **SQLite snapshot/rekey tests:** test WAL-aware online backup, page authentication, fresh one-use snapshot key, restore under a new local profile key, crash points, and no plaintext temporary-file leakage.
 7. **Independent review:** review the provider and backup format before any security claim or release.
 
 ## 7. Explicit non-claims
 
-No anchor provider, remote witness service, backup export, restore, profile-key rotation, or old-key deletion is implemented by this record. The age v1 proposal is not post-quantum. A TPM candidate is not a universal local solution, and a signed remote server is not non-equivocating without a witness/consistency design. Cross-device restore remains blocked by the unapproved identity/device authorization layer.
+No anchor provider, remote witness service, backup export, restore, profile-key rotation, or old-key deletion is implemented by this record. The age v1 format alone is not a 256-bit symmetric-content-key profile; passphrase mode is not a PQ KEM profile. The hybrid PQ recipient improves key encapsulation but the fixed 128-bit file key remains a separate security bound. A TPM candidate is not a universal local solution, and a signed remote server is not non-equivocating without a witness/consistency design. Cross-device restore remains blocked by the unapproved identity/device authorization layer.
 
 ## References
 
@@ -116,7 +124,8 @@ No anchor provider, remote witness service, backup export, restore, profile-key 
 - Trusted Computing Group, TPM 2.0 Library, Part 1: Architecture, NV counter index: https://trustedcomputinggroup.org/wp-content/uploads/TPM-2.0-1.83-Part-1-Architecture.pdf
 - Microsoft Learn, Tbsip_Submit_Command: https://learn.microsoft.com/en-us/windows/win32/api/tbs/nf-tbs-tbsip_submit_command
 - tpm2-tools, tpm2_nvincrement: https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_nvincrement.1/
-- C2SP, age v1.0.0 file format: https://c2sp.org/age@v1.0.0
+- C2SP, age v1.1.0 specification: https://c2sp.org/age@v1.1.0
+- age v1.4.0 post-quantum recipient release: https://github.com/FiloSottile/age/releases/tag/v1.4.0
+- Rust age 0.13.0 PQ recipient API: https://docs.rs/age/latest/age/pq/
 - IETF, RFC 7914: scrypt: https://www.rfc-editor.org/rfc/rfc7914
 - IRTF, RFC 8439: ChaCha20 and Poly1305 for IETF Protocols: https://www.rfc-editor.org/rfc/rfc8439
-- Rust age-compatible implementation documentation: https://docs.rs/age/latest/age/
