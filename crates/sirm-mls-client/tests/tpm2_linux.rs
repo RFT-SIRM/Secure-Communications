@@ -25,8 +25,15 @@ fn test_index_auth() -> Vec<u8> {
     let hex = encoded
         .strip_prefix("hex:0x")
         .expect("simulator index auth must use tpm2-tools hex:0x encoding");
-    assert_eq!(hex.len(), 64, "simulator index auth must encode exactly 32 bytes");
-    assert!(hex.is_ascii(), "simulator index auth must be ASCII hexadecimal");
+    assert_eq!(
+        hex.len(),
+        64,
+        "simulator index auth must encode exactly 32 bytes"
+    );
+    assert!(
+        hex.is_ascii(),
+        "simulator index auth must be ASCII hexadecimal"
+    );
 
     hex.as_bytes()
         .chunks_exact(2)
