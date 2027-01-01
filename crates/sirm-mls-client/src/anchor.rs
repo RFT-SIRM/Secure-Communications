@@ -8,6 +8,9 @@
 
 use std::fmt;
 
+#[cfg(all(target_os = "linux", feature = "tpm2-tss-linux"))]
+pub mod tpm2_linux;
+
 /// The minimal operations required from a monotonic counter transport.
 ///
 /// An implementation is bound to exactly one already-provisioned counter.
