@@ -462,9 +462,9 @@ class RepositoryStructureTests(unittest.TestCase):
             workflow.count("cargo test -p sirm-mls-client --features tpm2-tss-linux"),
             2,
         )
-        self.assertIn("TPMA_NV_CLEAR_STCLEAR is not rejected", prototype)
+        self.assertIn("deliberately does not reject tpma_nv_clear_stclear", prototype)
         self.assertIn("cannot be rolled back by deleting it and redefining it", prototype)
-        self.assertIn("TPM-2.0-1.83-Part-1-Architecture.pdf#page=263", prototype)
+        self.assertIn("tpm-2.0-1.83-part-1-architecture.pdf#page=263", prototype)
         self.assertIn("tpm2-linux:", workflow)
         self.assertIn("libtss2-dev", workflow)
         self.assertIn("tpm2_nvdefine", workflow)
