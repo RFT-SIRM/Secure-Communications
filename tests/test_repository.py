@@ -452,6 +452,14 @@ class RepositoryStructureTests(unittest.TestCase):
 
     def test_release_assets_workflow_is_tag_verified_and_scoped(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "release-assets.yml").read_text(encoding="utf-8")
+        repository_ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        for source_path in (
+            "crates/sirm-mls-client/src/storage.rs",
+            "crates/sirm-mls-client/tests/persistent_storage.rs",
+        ):
+            with self.subTest(source_path=source_path):
+                self.assertIn(f'"{source_path}"', repository_ci)
+                self.assertIn(f'"{source_path}"', workflow)
         self.assertIn("release:", workflow)
         self.assertIn("types:", workflow)
         self.assertIn("- published", workflow)
