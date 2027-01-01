@@ -213,14 +213,14 @@ theorem anchor_advance_makes_old_database_stale
     state.databaseGeneration < next.anchorGeneration := by
   cases transition with
   | accepted _ hDatabaseMatches _ _ _ _ _ _ =>
-      simpa [hDatabaseMatches] using Nat.lt_succ_self state.anchorGeneration
+      simp [hDatabaseMatches]
 
 theorem old_key_is_retained_until_publication
     (state next : ProfileState)
     (transition : AdvanceRotationAnchor state next) :
     next.previousKeyRetained = true := by
   cases transition with
-  | accepted _ _ _ _ _ _ hOldKeyRetained =>
+  | accepted _ _ _ _ _ _ _ hOldKeyRetained =>
       exact hOldKeyRetained
 
 theorem publication_aligns_database_and_key_with_anchor
@@ -244,9 +244,7 @@ theorem finalization_returns_consistent_profile
 theorem unanchored_crash_can_retain_old_profile
     (state next : ProfileState)
     (transition : CrashRecovery state next)
-    (isPrepared : state.phase = .prepared)
-    (oldDatabaseMatches : state.databaseGeneration = state.anchorGeneration)
-    (oldKeyMatches : state.activeKeyGeneration = state.anchorGeneration) :
+    (isPrepared : state.phase = .prepared) :
     ProfileUsable next := by
   cases transition with
   | abortUnanchoredPreparation _ hDatabaseMatches hKeyMatches =>
