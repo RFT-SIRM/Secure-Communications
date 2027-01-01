@@ -165,8 +165,69 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            pkg-config libtss2-dev libtss2-tcti-swtpm0 \
-            swtpm swtpm-tools tpm2-tools
+            pkg-config libtss2-dev swtpm swtpm-tools tpm2-tools
+          tcti_package="$(apt-cache pkgnames | grep -E '^libtss2-tcti-swtpm0(t64)?
+      - name: Verify the optional Linux TPM feature compiles and passes Clippy
+        shell: bash
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy -p sirm-mls-client --features tpm2-tss-linux --all-targets -- -D warnings
+
+      - name: Exercise NV counter transport against an isolated swtpm
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/swtpm-state"
+          swtpm socket \
+            --tpm2 \
+            --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
+            --ctrl type=tcp,port=2322 \
+            --server type=tcp,port=2321 \
+            --flags not-need-init,startup-clear \
+            --log file="$RUNNER_TEMP/swtpm.log" &
+          swtpm_pid=$!
+          cleanup() {
+            kill "$swtpm_pid" 2>/dev/null || true
+            wait "$swtpm_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          export TPM2TOOLS_TCTI="swtpm:host=127.0.0.1,port=2321"
+          ready=false
+          for _ in $(seq 1 30); do
+            if tpm2_startup -c >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            if tpm2_getcap properties-fixed >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != true ]; then
+            cat "$RUNNER_TEMP/swtpm.log"
+            exit 1
+          fi
+
+          export SIRM_TEST_TPM2_NV_INDEX="0x01000001"
+          export SIRM_TEST_TPM2_NV_AUTH="$(openssl rand -hex 32)"
+          echo "::add-mask::$SIRM_TEST_TPM2_NV_AUTH"
+
+          tpm2_nvdefine -C o -g sha256 -s 8 \
+            -a "authread|authwrite|nt=counter" \
+            -p "$SIRM_TEST_TPM2_NV_AUTH" "$SIRM_TEST_TPM2_NV_INDEX"
+          # The first increment initializes a TPM counter and sets WRITTEN.
+          # Runtime code must never perform this provisioning step itself.
+          tpm2_nvincrement -C "$SIRM_TEST_TPM2_NV_INDEX" \
+            "$SIRM_TEST_TPM2_NV_INDEX" -P "$SIRM_TEST_TPM2_NV_AUTH"
+
+          cargo test -p sirm-mls-client --features tpm2-tss-linux --test tpm2_linux
+ | sort -V | tail -n 1)"
+          if [ -z "$tcti_package" ]; then
+            echo "No supported swtpm TCTI package was found in the runner repositories"
+            exit 1
+          fi
+          sudo apt-get install --no-install-recommends -y "$tcti_package"
 
       - name: Verify the optional Linux TPM feature compiles and passes Clippy
         shell: bash
