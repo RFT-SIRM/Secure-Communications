@@ -36,6 +36,12 @@ CI runs Lean 4.37.1 paranoid checks and an axiom audit. The full scope and non-c
 
 The abstract model at [formal/identity-lifecycle/ProfileLifecycle.lean](../formal/identity-lifecycle/ProfileLifecycle.lean) covers staged key rotation, external anchor advancement, DB publication, delayed old-key removal, crash recovery, backup eligibility, and snapshot freshness. It proves properties of those abstract transitions only. Durability flags are assumptions supplied by a future platform/storage layer; they do not prove that the OS key store, SQLCipher, SQLite WAL, atomic file replacement, or external monotonic anchor behaves as modeled. The unresolved anchor granularity is material: strict anti-rollback of MLS replay state requires the trusted checkpoint to cover every relevant durable state transition, or a narrower rollback guarantee must be stated.
 
+### Anti-rollback anchor contract model
+
+The abstract model at [formal/identity-lifecycle/AnchorContract.lean](../formal/identity-lifecycle/AnchorContract.lean) specifies which provider classes may authorize strict restore, exact profile/generation matching, and a one-step checkpoint-advance relation. It classifies TPM NV-counter and independent remote-witness providers as candidates, while local files, OS credential stores, and unavailable providers cannot authorize strict restore.
+
+These classifications are explicit assumptions about provider contracts. The model does not prove a TPM's provisioning, NV write rate/durability, a remote append-only log's consistency or witness independence, or the Rust implementation's per-MLS-transition integration. CI separately audits the AnchorContract root. The operational decision record remains a proposal; no runtime provider or backup cryptography is implemented.
+
 ## 3. ARITHION
 
 ARITHION may be used for typed exact computations and its explicitly supported proof-object calculus. Its current proof kernel is a bounded rational-equality calculus. It is not a universal theorem prover, and it does not automatically prove properties of arbitrary application code or cryptographic implementations.
