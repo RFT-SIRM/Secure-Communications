@@ -49,3 +49,12 @@ jobs:
           lake-package-directory: formal/identity-lifecycle
           lake-check: "paranoid"
           axiom-audit: true
+
+      - name: Audit persistent profile lifecycle axioms
+        uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1
+        with:
+          lake-package-directory: formal/identity-lifecycle
+          build: "false"
+          lake-check: "false"
+          axiom-audit: true
+          axiom-audit-root: ProfileLifecycle
