@@ -331,7 +331,16 @@ fn profile_keyring_account(data_directory: &Path, identity: &[u8]) -> Result<Str
     digest.update((identity.len() as u64).to_be_bytes());
     digest.update(identity);
 
-    Ok(format!("profile-v1-{:x}", digest.finalize()))
+    let fingerprint = digest.finalize();
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut account = String::with_capacity(11 + fingerprint.len() * 2);
+    account.push_str("profile-v1-");
+    for byte in fingerprint.iter() {
+        let byte = *byte;
+        account.push(HEX[(byte >> 4) as usize] as char);
+        account.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    Ok(account)
 }
 
 #[cfg(unix)]
@@ -699,5 +708,10 @@ mod tests {
         assert_eq!(first, second);
         assert!(first.starts_with("profile-v1-"));
         assert!(!first.contains("private-identity-label"));
+        let fingerprint = first.strip_prefix("profile-v1-").expect("account prefix");
+        assert_eq!(fingerprint.len(), 64);
+        assert!(fingerprint
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')));
     }
 }
