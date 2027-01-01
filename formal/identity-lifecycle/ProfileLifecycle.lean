@@ -27,7 +27,11 @@ def ProfileUsable (state : ProfileState) : Prop :=
   state.phase = .ready ∧
   state.databaseGeneration = state.anchorGeneration ∧
   state.activeKeyGeneration = state.anchorGeneration ∧
-  state.stagedGeneration = none
+  state.stagedGeneration = none ∧
+  state.stagedKeyDurable = false ∧
+  state.stagedDatabaseVerified = false ∧
+  state.journalDurable = false ∧
+  state.previousKeyRetained = false
 
 /--
 A snapshot is acceptable only when its profile commitment and generation
@@ -65,6 +69,10 @@ inductive PrepareRotation : ProfileState → ProfileState → Prop where
       (databaseMatchesAnchor : state.databaseGeneration = state.anchorGeneration)
       (keyMatchesAnchor : state.activeKeyGeneration = state.anchorGeneration)
       (noExistingStage : state.stagedGeneration = none)
+      (noStagedKey : state.stagedKeyDurable = false)
+      (noStagedDatabase : state.stagedDatabaseVerified = false)
+      (noJournal : state.journalDurable = false)
+      (noRetainedPreviousKey : state.previousKeyRetained = false)
       : PrepareRotation state
           { state with
             phase := .prepared
