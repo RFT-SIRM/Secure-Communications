@@ -100,7 +100,7 @@ theorem enrollment_preserves_invariant
   cases transition with
   | accepted _ _ _ _ _ _ hNotRevoked hInvariant =>
       intro device hActive hRevoked
-      change device = req.device ∨ device ∈ state.activeDevices at hActive
+      simp only [List.mem_cons] at hActive
       rcases hActive with hNew | hExisting
       · subst device
         exact hNotRevoked hRevoked
@@ -230,7 +230,7 @@ theorem revocation_preserves_invariant
       rcases List.mem_filter.mp hActive with ⟨hWasActive, hPredicate⟩
       have hNotTarget : device ≠ req.device := by
         simpa using hPredicate
-      change device = req.device ∨ device ∈ state.revokedDevices at hRevoked
+      simp only [List.mem_cons] at hRevoked
       rcases hRevoked with hTarget | hWasRevoked
       · exact hNotTarget hTarget
       · exact hInvariant device hWasActive hWasRevoked
