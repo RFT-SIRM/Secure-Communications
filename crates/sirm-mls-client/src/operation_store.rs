@@ -32,7 +32,9 @@ impl OperationKind {
         match value {
             1 => Ok(Self::InboundApplicationMessage),
             2 => Ok(Self::OutboundApplicationMessage),
-            _ => Err(MlsClientError::new("MLS operation ledger has an unknown operation kind")),
+            _ => Err(MlsClientError::new(
+                "MLS operation ledger has an unknown operation kind",
+            )),
         }
     }
 }
@@ -206,8 +208,9 @@ pub(crate) fn get(
         .transpose()?;
     let relay_delivery = match (source_mailbox_id, source_sequence) {
         (Some(mailbox_id), Some(sequence)) => Some(
-            RelayDeliveryId::from_stored_parts(mailbox_id, sequence)
-                .ok_or_else(|| MlsClientError::new("MLS operation ledger relay delivery is invalid"))?,
+            RelayDeliveryId::from_stored_parts(mailbox_id, sequence).ok_or_else(|| {
+                MlsClientError::new("MLS operation ledger relay delivery is invalid")
+            })?,
         ),
         (None, None) => None,
         _ => {
@@ -226,7 +229,10 @@ pub(crate) fn get(
         request_commitment,
         result,
         generation,
-        application_acknowledged: decode_bool(application_acknowledged, "application acknowledgement")?,
+        application_acknowledged: decode_bool(
+            application_acknowledged,
+            "application acknowledgement",
+        )?,
         relay_acknowledged: decode_bool(relay_acknowledged, "relay acknowledgement")?,
         relay_delivery_acknowledged: decode_bool(
             relay_delivery_acknowledged,
@@ -280,7 +286,9 @@ pub(crate) fn insert(
             ],
         )
         .map_err(|error| {
-            MlsClientError::new(format!("could not persist MLS operation ledger entry: {error}"))
+            MlsClientError::new(format!(
+                "could not persist MLS operation ledger entry: {error}"
+            ))
         })?;
     Ok(())
 }
@@ -292,7 +300,9 @@ pub(crate) fn mark_inbound_application_result_handled(
     let record = get(connection, operation_id)?
         .ok_or_else(|| MlsClientError::new("inbound MLS operation is not in the ledger"))?;
     if record.kind != OperationKind::InboundApplicationMessage {
-        return Err(MlsClientError::new("operation is not an inbound MLS message"));
+        return Err(MlsClientError::new(
+            "operation is not an inbound MLS message",
+        ));
     }
     if record.application_acknowledged {
         return Ok(());
@@ -302,7 +312,11 @@ pub(crate) fn mark_inbound_application_result_handled(
             "inbound MLS operation has no recoverable plaintext result",
         ));
     }
-    let completed = if record.relay_delivery.is_none() { 1_i64 } else { 0_i64 };
+    let completed = if record.relay_delivery.is_none() {
+        1_i64
+    } else {
+        0_i64
+    };
     connection
         .execute(
             &format!(
@@ -324,7 +338,9 @@ pub(crate) fn mark_inbound_relay_delivery_acknowledged(
     let record = get(connection, operation_id)?
         .ok_or_else(|| MlsClientError::new("inbound MLS operation is not in the ledger"))?;
     if record.kind != OperationKind::InboundApplicationMessage {
-        return Err(MlsClientError::new("operation is not an inbound MLS message"));
+        return Err(MlsClientError::new(
+            "operation is not an inbound MLS message",
+        ));
     }
     if record.relay_acknowledged && record.completed {
         return Ok(());
@@ -361,7 +377,9 @@ pub(crate) fn mark_outbound_delivery_accepted(
     let record = get(connection, operation_id)?
         .ok_or_else(|| MlsClientError::new("outbound MLS operation is not in the ledger"))?;
     if record.kind != OperationKind::OutboundApplicationMessage {
-        return Err(MlsClientError::new("operation is not an outbound MLS message"));
+        return Err(MlsClientError::new(
+            "operation is not an outbound MLS message",
+        ));
     }
     if record.relay_delivery_acknowledged && record.completed {
         return if record.relay_receipt_sequence == Some(relay_sequence) {
