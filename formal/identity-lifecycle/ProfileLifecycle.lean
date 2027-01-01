@@ -212,15 +212,16 @@ theorem anchor_advance_makes_old_database_stale
     (transition : AdvanceRotationAnchor state next) :
     state.databaseGeneration < next.anchorGeneration := by
   cases transition with
-  | accepted _ _ hDatabaseMatches _ _ _ _ _ _ =>
-      simp [hDatabaseMatches]
+  | accepted _ hDatabaseMatches _ _ _ _ _ _ =>
+      simpa [hDatabaseMatches] using Nat.lt_succ_self state.anchorGeneration
 
 theorem old_key_is_retained_until_publication
     (state next : ProfileState)
     (transition : AdvanceRotationAnchor state next) :
     next.previousKeyRetained = true := by
-  cases transition
-  simp
+  cases transition with
+  | accepted _ _ _ _ _ _ hOldKeyRetained =>
+      exact hOldKeyRetained
 
 theorem publication_aligns_database_and_key_with_anchor
     (state next : ProfileState)
@@ -228,15 +229,17 @@ theorem publication_aligns_database_and_key_with_anchor
     next.databaseGeneration = next.anchorGeneration ∧
     next.activeKeyGeneration = next.anchorGeneration ∧
     next.previousKeyRetained = true := by
-  cases transition
-  simp
+  cases transition with
+  | accepted _ _ _ _ _ _ hOldKeyRetained =>
+      simp [hOldKeyRetained]
 
 theorem finalization_returns_consistent_profile
     (state next : ProfileState)
     (transition : FinalizeRotation state next) :
     ProfileUsable next ∧ next.previousKeyRetained = false := by
-  cases transition
-  simp [ProfileUsable]
+  cases transition with
+  | accepted _ hDatabaseMatches hKeyMatches _ _ _ =>
+      simp [ProfileUsable, hDatabaseMatches, hKeyMatches]
 
 theorem unanchored_crash_can_retain_old_profile
     (state next : ProfileState)
@@ -246,13 +249,13 @@ theorem unanchored_crash_can_retain_old_profile
     (oldKeyMatches : state.activeKeyGeneration = state.anchorGeneration) :
     ProfileUsable next := by
   cases transition with
-  | abortUnanchoredPreparation _ _ _ _ =>
-      simp [ProfileUsable, oldDatabaseMatches, oldKeyMatches]
-  | resumeAnchoredPreparation _ h _ _ _ _ _ _ =>
+  | abortUnanchoredPreparation _ hDatabaseMatches hKeyMatches =>
+      simp [ProfileUsable, hDatabaseMatches, hKeyMatches]
+  | resumeAnchoredPreparation h _ _ _ _ _ _ =>
       simp [h] at isPrepared
-  | failClosedAfterAnchoring _ h _ =>
+  | failClosedAfterAnchoring h _ =>
       simp [h] at isPrepared
-  | finishPublishedCleanup _ h _ _ _ _ _ =>
+  | finishPublishedCleanup h _ _ _ _ _ =>
       simp [h] at isPrepared
 
 theorem anchored_crash_without_durable_stage_fails_closed
@@ -264,13 +267,13 @@ theorem anchored_crash_without_durable_stage_fails_closed
       state.stagedDatabaseVerified = false ∨ state.journalDurable = false) :
     next.phase = .recoveryRequired := by
   cases transition with
-  | abortUnanchoredPreparation _ h _ _ =>
+  | abortUnanchoredPreparation h _ _ =>
       simp [h] at isAnchored
-  | resumeAnchoredPreparation _ _ _ _ hKey hDatabase hJournal _ =>
+  | resumeAnchoredPreparation _ _ _ hKey hDatabase hJournal _ =>
       simp [hKey, hDatabase, hJournal] at stageUnavailable
   | failClosedAfterAnchoring _ _ =>
       rfl
-  | finishPublishedCleanup _ h _ _ _ _ _ =>
+  | finishPublishedCleanup h _ _ _ _ _ =>
       simp [h] at isAnchored
 
 theorem published_crash_cleanup_preserves_usable_profile
@@ -281,13 +284,13 @@ theorem published_crash_cleanup_preserves_usable_profile
     (keyMatches : state.activeKeyGeneration = state.anchorGeneration) :
     ProfileUsable next := by
   cases transition with
-  | abortUnanchoredPreparation _ h _ _ =>
+  | abortUnanchoredPreparation h _ _ =>
       simp [h] at isPublished
-  | resumeAnchoredPreparation _ h _ _ _ _ _ _ =>
+  | resumeAnchoredPreparation h _ _ _ _ _ _ =>
       simp [h] at isPublished
-  | failClosedAfterAnchoring _ h _ =>
+  | failClosedAfterAnchoring h _ =>
       simp [h] at isPublished
-  | finishPublishedCleanup _ _ _ _ _ _ _ =>
+  | finishPublishedCleanup _ _ _ _ _ _ =>
       simp [ProfileUsable, databaseMatches, keyMatches]
 
 theorem stale_snapshot_is_rejected
@@ -309,8 +312,12 @@ theorem unauthenticated_snapshot_is_rejected
     (notAuthenticated : snapshot.authenticated = false) :
     ¬ SnapshotAcceptable anchor identity snapshot := by
   intro accepted
-  rw [notAuthenticated] at accepted
-  cases accepted.2.2
+  change snapshot.generation = anchor ∧
+    snapshot.identityCommitment = identity ∧
+    snapshot.authenticated = true at accepted
+  rcases accepted with ⟨_, _, authenticated⟩
+  rw [notAuthenticated] at authenticated
+  cases authenticated
 
 theorem backup_is_blocked_during_rotation
     (state : ProfileState) (snapshot : Snapshot)
@@ -324,6 +331,8 @@ theorem recovery_required_profile_is_not_usable
     (isRecoveryRequired : state.phase = .recoveryRequired) :
     ¬ ProfileUsable state := by
   intro usable
-  exact isRecoveryRequired usable.1
+  have isReady : state.phase = .ready := usable.1
+  rw [isRecoveryRequired] at isReady
+  cases isReady
 
 end SecureCommunications.ProfileLifecycle
