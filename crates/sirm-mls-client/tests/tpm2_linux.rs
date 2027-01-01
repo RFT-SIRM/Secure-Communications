@@ -65,6 +65,13 @@ fn linux_tpm2_counter_transport_advances_a_provisioned_swtpm_counter() {
         );
     }
 
+    // SHA-256 limits an NV index authValue to 32 bytes, even though
+    // the generic TSS Auth wrapper can represent larger values.
+    let oversized_auth = vec![b'A'; 33];
+    let oversized_auth_result =
+        LinuxTpm2NvCounter::connect_from_environment(index, &expected_name, &oversized_auth);
+    assert!(oversized_auth_result.is_err());
+
     // Refuse to attach when the profile's separately pinned NV Name is wrong.
     let mut wrong_name = expected_name.clone();
     let last_name_byte = wrong_name.len() - 1;
