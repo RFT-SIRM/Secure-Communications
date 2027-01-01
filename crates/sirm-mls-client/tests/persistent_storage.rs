@@ -180,10 +180,9 @@ fn persistent_profile_local_generation_tracks_committed_operations_and_survives_
     let alice_directory = TestDirectory::new();
     let bob_directory = TestDirectory::new();
 
-    let mut alice = open_profile(&alice_directory, b"alice-generation")
-        .expect("create Alice profile");
-    let mut bob = open_profile(&bob_directory, b"bob-generation")
-        .expect("create Bob profile");
+    let mut alice =
+        open_profile(&alice_directory, b"alice-generation").expect("create Alice profile");
+    let mut bob = open_profile(&bob_directory, b"bob-generation").expect("create Bob profile");
 
     assert_eq!(alice.local_state_generation().expect("Alice generation"), 0);
     assert_eq!(bob.local_state_generation().expect("Bob generation"), 0);
@@ -230,10 +229,9 @@ fn persistent_profile_local_generation_tracks_committed_operations_and_survives_
     drop(alice);
     drop(bob);
 
-    let alice = open_profile(&alice_directory, b"alice-generation")
-        .expect("reopen Alice profile");
-    let bob = open_profile(&bob_directory, b"bob-generation")
-        .expect("reopen Bob profile");
+    let alice =
+        open_profile(&alice_directory, b"alice-generation").expect("reopen Alice profile");
+    let bob = open_profile(&bob_directory, b"bob-generation").expect("reopen Bob profile");
     assert_eq!(alice.local_state_generation().expect("Alice generation"), 2);
     assert_eq!(bob.local_state_generation().expect("Bob generation"), 4);
 }
@@ -243,10 +241,9 @@ fn schema_v1_profile_migrates_without_losing_group_state() {
     let alice_directory = TestDirectory::new();
     let bob_directory = TestDirectory::new();
 
-    let mut alice = open_profile(&alice_directory, b"alice-migration")
-        .expect("create Alice profile");
-    let mut bob = open_profile(&bob_directory, b"bob-migration")
-        .expect("create Bob profile");
+    let mut alice =
+        open_profile(&alice_directory, b"alice-migration").expect("create Alice profile");
+    let mut bob = open_profile(&bob_directory, b"bob-migration").expect("create Bob profile");
     let alice_pin = alice.credential_pin().expect("Alice pin");
     let bob_pin = bob.credential_pin().expect("Bob pin");
     let key_package = bob.create_key_package().expect("Bob KeyPackage");
@@ -265,7 +262,9 @@ fn schema_v1_profile_migrates_without_losing_group_state() {
         .expect("open and migrate schema-v1 profile");
     assert_eq!(migrated.member_count().expect("migrated MLS group"), 2);
     assert_eq!(
-        migrated.local_state_generation().expect("migration baseline"),
+        migrated
+            .local_state_generation()
+            .expect("migration baseline"),
         0,
         "legacy profiles start with a local baseline; this is not trusted anchor evidence"
     );
@@ -276,8 +275,8 @@ fn schema_v1_profile_migrates_without_losing_group_state() {
     assert_eq!(migrated.local_state_generation().expect("generation"), 1);
     drop(migrated);
 
-    let reopened = open_profile(&alice_directory, b"alice-migration")
-        .expect("reopen migrated profile");
+    let reopened =
+        open_profile(&alice_directory, b"alice-migration").expect("reopen migrated profile");
     assert_eq!(reopened.member_count().expect("restored MLS group"), 2);
     assert_eq!(reopened.local_state_generation().expect("generation"), 1);
     assert!(!message.is_empty());
