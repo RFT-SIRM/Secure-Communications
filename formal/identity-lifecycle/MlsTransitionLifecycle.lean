@@ -111,6 +111,7 @@ structure ProfileState where
   applicationAcknowledged : Bool
   relayAcknowledged : Bool
   relayDeliveryAcknowledged : Bool
+  completedLedgerDurable : Bool
   completedOperations : List CompletedOperation
   deriving DecidableEq, Repr
 
@@ -129,6 +130,7 @@ def initialState (profileCommitment : Nat) : ProfileState :=
     applicationAcknowledged := false
     relayAcknowledged := false
     relayDeliveryAcknowledged := false
+    completedLedgerDurable := true
     completedOperations := [] }
 
 /-- Only a fully reconciled Ready profile may start another state transition. -/
@@ -144,7 +146,8 @@ def ProfileUsable (state : ProfileState) : Prop :=
   state.resultReleased = false ∧
   state.applicationAcknowledged = false ∧
   state.relayAcknowledged = false ∧
-  state.relayDeliveryAcknowledged = false
+  state.relayDeliveryAcknowledged = false ∧
+  state.completedLedgerDurable = true
 
 
 /--
@@ -170,7 +173,13 @@ def retryDisposition
             if state.phase = .recoveryRequired then
               .recoveryRequired
             else if state.phase = .published then
-              if state.resultDurable then .returnPublishedResult else .recoveryRequired
+              if state.anchorAvailable then
+                if state.databaseGeneration = state.anchorGeneration then
+                  if state.resultDurable then .returnPublishedResult else .recoveryRequired
+                else
+                  .recoveryRequired
+              else
+                .recoveryRequired
             else
               .resumePending
           else
@@ -181,16 +190,19 @@ def retryDisposition
         .blockedByPendingOperation
   | none =>
       if state.phase = .ready then
-        match findCompletedOperation state.completedOperations operationId with
-        | none => .executeNew
-        | some completed =>
-            if completed.kind = kind then
-              if completed.requestCommitment = requestCommitment then
-                .alreadyCompleted
+        if state.completedLedgerDurable then
+          match findCompletedOperation state.completedOperations operationId with
+          | none => .executeNew
+          | some completed =>
+              if completed.kind = kind then
+                if completed.requestCommitment = requestCommitment then
+                  .alreadyCompleted
+                else
+                  .rejectConflict
               else
                 .rejectConflict
-            else
-              .rejectConflict
+        else
+          .recoveryRequired
       else
         .recoveryRequired
 
@@ -338,6 +350,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (profileMatches : entry.profileCommitment = state.profileCommitment)
       (databaseMatchesTarget : state.databaseGeneration = entry.toGeneration)
       (anchorMatchesTarget : state.anchorGeneration = entry.toGeneration)
+      (journalIsDurable : state.journalDurable = true)
       (resultIsDurable : state.resultDurable = true)
       (resultWasReleased : state.resultReleased = true)
       (notYetAcknowledged : state.applicationAcknowledged = false)
@@ -383,6 +396,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (profileMatches : entry.profileCommitment = state.profileCommitment)
       (databaseMatchesTarget : state.databaseGeneration = entry.toGeneration)
       (anchorMatchesTarget : state.anchorGeneration = entry.toGeneration)
+      (journalIsDurable : state.journalDurable = true)
       (resultIsDurable : state.resultDurable = true)
       (resultWasReleased : state.resultReleased = true)
       (notYetAcknowledged : state.relayDeliveryAcknowledged = false)
@@ -423,6 +437,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
             applicationAcknowledged := false
             relayAcknowledged := false
             relayDeliveryAcknowledged := false
+            completedLedgerDurable := true
             completedOperations :=
               { operationId := entry.operationId
                 kind := entry.kind
@@ -736,6 +751,31 @@ theorem matching_published_retry_returns_durable_result
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .returnPublishedResult := by
   simp [retryDisposition, journalMatches, isPublished, resultIsDurable]
+
+
+theorem transition_preserves_completed_operation_tombstones
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (operation : CompletedOperation)
+    (wasRecorded : operation ∈ state.completedOperations) :
+    operation ∈ next.completedOperations := by
+  cases step <;> simp_all
+
+theorem inbound_relay_acknowledgement_requires_application_ack
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (noPriorRelayAck : state.relayAcknowledged = false)
+    (newRelayAck : next.relayAcknowledged = true) :
+    state.applicationAcknowledged = true := by
+  cases step <;> simp_all
+
+theorem outbound_delivery_receipt_requires_result_release
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (noPriorReceipt : state.relayDeliveryAcknowledged = false)
+    (newReceipt : next.relayDeliveryAcknowledged = true) :
+    state.resultReleased = true := by
+  cases step <;> simp_all
 
 theorem matching_completed_retry_never_executes_again
     (state : ProfileState)
