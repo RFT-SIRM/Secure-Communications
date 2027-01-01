@@ -521,6 +521,17 @@ theorem completion_or_safe_abort_restores_usable_profile
     ProfileUsable next := by
   cases step <;> simp_all [ProfileUsable]
   
+theorem ready_transition_from_prepared_or_recovery_requires_bound_exact_journal
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (sourceCanAbort :
+      state.phase = .prepared ∨ state.phase = .recoveryRequired)
+    (nextIsReady : next.phase = .ready) :
+    ∃ entry, state.journal = some entry ∧
+      entry.profileCommitment = state.profileCommitment ∧
+      entry.toGeneration = entry.fromGeneration + 1 := by
+  cases step <;> simp_all
+
 theorem recovery_required_is_not_usable
     (state : ProfileState)
     (isRecoveryRequired : state.phase = .recoveryRequired) :
