@@ -2,7 +2,7 @@
 
 ## Status
 
-Requirements only. The project has not implemented an identity service, device enrolment, key transparency, recovery, or revocation mechanism. The concrete protocol/library decision remains open under [Protocol Selection](PROTOCOL_SELECTION.md); no identity-signature suite or root/device key hierarchy is approved for implementation. The untagged MLS prototype uses BasicCredential labels and checks them against expected values supplied by the caller; this is not an Authentication Service or real-world identity proof.
+Requirements and an unapproved design proposal. The project has not implemented an identity service, device enrolment, key transparency, recovery, or revocation mechanism. The high-level ceremony and unresolved decisions are recorded in [Identity and Device Enrollment Design](IDENTITY_AND_DEVICE_ENROLLMENT.md). No root/device key hierarchy, signature suite, or enrollment wire protocol is approved for implementation. The project has not implemented an identity service, device enrolment, key transparency, recovery, or revocation mechanism. The concrete protocol/library decision remains open under [Protocol Selection](PROTOCOL_SELECTION.md); no identity-signature suite or root/device key hierarchy is approved for implementation. The untagged MLS prototype uses BasicCredential labels and checks them against expected values supplied by the caller; this is not an Authentication Service or real-world identity proof.
 
 ## 1. Identity layers
 
