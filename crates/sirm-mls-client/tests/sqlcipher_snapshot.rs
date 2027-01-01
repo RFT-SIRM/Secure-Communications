@@ -33,7 +33,9 @@ impl TestDirectory {
                         fs::set_permissions(&path, fs::Permissions::from_mode(0o700))
                             .expect("restrict temporary snapshot directory");
                     }
-                    return Self(path);
+                    let canonical_path =
+                        fs::canonicalize(&path).expect("canonicalize snapshot test directory");
+                    return Self(canonical_path);
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(error) => panic!("create temporary snapshot directory: {error}"),
