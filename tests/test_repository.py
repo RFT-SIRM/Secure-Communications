@@ -466,7 +466,7 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("cannot be rolled back by deleting it and redefining it", prototype)
         self.assertIn("greater than any value previously held", prototype)
         self.assertIn("TPM2_NV_NAME_HEX", tpm_tests)
-        self.assertIn("previous-generation", workflow)
+        self.assertIn("previous_generation", workflow)
         self.assertIn("tpm-2.0-1.83-part-1-architecture.pdf#page=263", prototype)
         self.assertIn("tpm2-linux:", workflow)
         self.assertIn("libtss2-dev", workflow)
