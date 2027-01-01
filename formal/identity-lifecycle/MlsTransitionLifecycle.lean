@@ -115,6 +115,10 @@ structure ProfileState where
   completedOperations : List CompletedOperation
   deriving DecidableEq, Repr
 
+/-- The completed-operation ledger has at most one tombstone for each operation identifier. -/
+def CompletedOperationIdsUnique (state : ProfileState) : Prop :=
+  (state.completedOperations.map (fun operation => operation.operationId)).Nodup
+
 def initialState (profileCommitment : Nat) : ProfileState :=
   { profileCommitment := profileCommitment
     databaseGeneration := 0
@@ -147,7 +151,8 @@ def ProfileUsable (state : ProfileState) : Prop :=
   state.applicationAcknowledged = false ∧
   state.relayAcknowledged = false ∧
   state.relayDeliveryAcknowledged = false ∧
-  state.completedLedgerDurable = true
+  state.completedLedgerDurable = true ∧
+  CompletedOperationIdsUnique state
 
 
 /--
@@ -201,16 +206,19 @@ def retryDisposition
   | none =>
       if state.phase = .ready then
         if state.completedLedgerDurable then
-          match findCompletedOperation state.completedOperations operationId with
-          | none => .executeNew
-          | some completed =>
-              if completed.kind = kind then
-                if completed.requestCommitment = requestCommitment then
-                  .alreadyCompleted
+          if CompletedOperationIdsUnique state then
+            match findCompletedOperation state.completedOperations operationId with
+            | none => .executeNew
+            | some completed =>
+                if completed.kind = kind then
+                  if completed.requestCommitment = requestCommitment then
+                    .alreadyCompleted
+                  else
+                    .rejectConflict
                 else
                   .rejectConflict
-              else
-                .rejectConflict
+          else
+            .recoveryRequired
         else
           .recoveryRequired
       else
@@ -437,6 +445,9 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (requiredOutboundReceiptCompleted :
         OutboundDeliveryReceiptRequired entry.kind →
           state.relayDeliveryAcknowledged = true)
+      (completedOperationIdIsFresh :
+        entry.operationId ∉ state.completedOperations.map
+          (fun operation => operation.operationId))
       : TransitionStep state
           { state with
             phase := .ready
@@ -815,6 +826,17 @@ theorem transition_preserves_completed_operation_tombstones
     (wasRecorded : operation ∈ state.completedOperations) :
     operation ∈ next.completedOperations := by
   cases step <;> simp_all
+
+theorem initialState_has_unique_completed_operation_ids (profileCommitment : Nat) :
+    CompletedOperationIdsUnique (initialState profileCommitment) := by
+  simp [CompletedOperationIdsUnique, initialState]
+
+theorem transition_preserves_unique_completed_operation_ids
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (uniqueBefore : CompletedOperationIdsUnique state) :
+    CompletedOperationIdsUnique next := by
+  cases step <;> simp_all [CompletedOperationIdsUnique, List.nodup_cons]
 
 theorem inbound_relay_acknowledgement_requires_application_ack
     (state next : ProfileState)
