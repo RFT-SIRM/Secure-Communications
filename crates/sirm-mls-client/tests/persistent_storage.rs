@@ -708,7 +708,8 @@ fn idempotent_mls_operations_persist_results_and_acknowledgement_order() {
     // resume the recorded relay acknowledgement and cannot redeliver the result.
     let inbound_id = delivery.operation_id();
     assert!(
-        bob.mark_inbound_relay_delivery_acknowledged(inbound_id).is_err(),
+        bob.mark_inbound_relay_delivery_acknowledged(inbound_id)
+            .is_err(),
         "relay acknowledgement must not precede durable application acknowledgement"
     );
     bob.mark_inbound_application_result_handled(inbound_id)
