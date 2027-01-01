@@ -1,4 +1,4 @@
-name: Identity lifecycle formal model
+name: Identity and profile lifecycle formal models
 
 on:
   push:
@@ -34,7 +34,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Lean 4 identity lifecycle proofs
+    name: Lean 4 identity and profile lifecycle proofs
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
