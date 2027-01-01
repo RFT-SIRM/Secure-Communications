@@ -507,9 +507,7 @@ fn validate_client_metadata(metadata: &ClientMetadata) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn load_client_metadata(
-    connection: &Connection,
-) -> Result<Option<ClientMetadata>> {
+pub(crate) fn load_client_metadata(connection: &Connection) -> Result<Option<ClientMetadata>> {
     let payload = match connection.query_row(
         &format!("SELECT payload FROM {METADATA_TABLE} WHERE singleton = 1"),
         [],
