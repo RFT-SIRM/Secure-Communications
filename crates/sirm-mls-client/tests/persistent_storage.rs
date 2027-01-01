@@ -257,6 +257,7 @@ fn schema_v1_profile_migrates_without_losing_group_state() {
     bob.join_group(&invitation.welcome, &alice_pin)
         .expect("join Bob");
     assert_eq!(alice.member_count().expect("Alice group"), 2);
+    let original_alice_pin = alice.credential_pin().expect("Alice credential pin before migration");
     drop(alice);
     drop(bob);
 
@@ -265,6 +266,11 @@ fn schema_v1_profile_migrates_without_losing_group_state() {
     let mut migrated = open_profile(&alice_directory, b"alice-migration")
         .expect("open and migrate schema-v1 profile");
     assert_eq!(migrated.member_count().expect("migrated MLS group"), 2);
+    assert_eq!(
+        migrated.credential_pin().expect("migrated Alice credential pin"),
+        original_alice_pin,
+        "schema migration must preserve the identity and signing-key binding"
+    );
     assert_eq!(
         migrated
             .local_state_generation()
@@ -277,13 +283,22 @@ fn schema_v1_profile_migrates_without_losing_group_state() {
         .create_application_message(b"post-migration state")
         .expect("create message after migration");
     assert_eq!(migrated.local_state_generation().expect("generation"), 1);
+
+    let mut bob = open_profile(&bob_directory, b"bob-migration").expect("reopen Bob profile");
+    assert_eq!(
+        bob.process_application_message(&message)
+            .expect("Bob decrypts a message from the migrated Alice profile"),
+        b"post-migration state",
+        "migration must preserve the original MLS group and epoch state"
+    );
+    drop(bob);
     drop(migrated);
 
     let reopened =
         open_profile(&alice_directory, b"alice-migration").expect("reopen migrated profile");
     assert_eq!(reopened.member_count().expect("restored MLS group"), 2);
+    assert_eq!(reopened.credential_pin().expect("reopened Alice pin"), original_alice_pin);
     assert_eq!(reopened.local_state_generation().expect("generation"), 1);
-    assert!(!message.is_empty());
 }
 
 #[test]
