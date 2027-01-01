@@ -10,8 +10,6 @@ on:
       - "docs/IDENTITY_AND_DEVICE_ENROLLMENT.md"
       - "docs/PERSISTENT_PROFILE_LIFECYCLE.md"
       - "docs/MLS_CLIENT_PROTOTYPE.md"
-      - "docs/PERSISTENT_PROFILE_LIFECYCLE.md"
-      - "docs/MLS_CLIENT_PROTOTYPE.md"
       - "docs/VERIFICATION_STRATEGY.md"
       - ".github/workflows/identity-lifecycle-formal.yml"
   pull_request:
