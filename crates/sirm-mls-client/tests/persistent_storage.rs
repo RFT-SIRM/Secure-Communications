@@ -689,8 +689,8 @@ fn idempotent_mls_operations_persist_results_and_acknowledgement_order() {
     );
     assert_eq!(
         alice
-            .create_application_message_idempotent(outbound_id, b"durable outbox payload")
-            .expect("recover outbound outbox"),
+            .recover_outbound_application_message(outbound_id)
+            .expect("recover outbound outbox by operation ID"),
         OperationOutcome::Pending(ciphertext.clone())
     );
     assert_eq!(
@@ -698,8 +698,8 @@ fn idempotent_mls_operations_persist_results_and_acknowledgement_order() {
         bob_generation + 1
     );
     assert_eq!(
-        bob.process_relay_delivery_idempotent(delivery, &ciphertext)
-            .expect("recover inbound plaintext"),
+        bob.recover_inbound_application_operation(delivery.operation_id())
+            .expect("recover inbound plaintext by operation ID"),
         OperationOutcome::Pending(b"durable outbox payload".to_vec())
     );
 
