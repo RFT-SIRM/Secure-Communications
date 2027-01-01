@@ -611,7 +611,7 @@ class RepositoryStructureTests(unittest.TestCase):
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").lower()
         threat_model = (ROOT / "docs" / "THREAT_MODEL.md").read_text(encoding="utf-8").lower()
 
-        self.assertIn('defaultTargets = ["IdentityLifecycle", "ProfileLifecycle", "AnchorContract"]', lakefile)
+        self.assertIn('defaultTargets = ["IdentityLifecycle", "ProfileLifecycle", "AnchorContract", "MlsTransitionLifecycle"]', lakefile)
         for marker in (
             "inductive AnchorBackend",
             "def TrustedMonotonicGeneration",
@@ -656,7 +656,7 @@ class RepositoryStructureTests(unittest.TestCase):
         model_docs = (ROOT / "docs" / "IDENTITY_LIFECYCLE_FORMAL_MODEL.md").read_text(encoding="utf-8").lower()
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").lower()
 
-        self.assertIn('defaultTargets = ["IdentityLifecycle", "ProfileLifecycle", "AnchorContract"]', lakefile)
+        self.assertIn('defaultTargets = ["IdentityLifecycle", "ProfileLifecycle", "AnchorContract", "MlsTransitionLifecycle"]', lakefile)
         for marker in (
             "inductive PrepareRotation",
             "inductive AdvanceRotationAnchor",
