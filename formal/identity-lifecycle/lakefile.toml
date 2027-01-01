@@ -7,3 +7,6 @@ name = "IdentityLifecycle"
 
 [[lean_lib]]
 name = "ProfileLifecycle"
+
+[[lean_lib]]
+name = "AnchorContract"
