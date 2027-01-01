@@ -679,7 +679,7 @@ fn idempotent_mls_operations_persist_results_and_acknowledgement_order() {
 
     // Reopening the encrypted profiles must recover the exact pending outbox
     // and inbound result without another MLS transition.
-    let alice = open_profile(&alice_directory, b"alice-idempotent").expect("reopen Alice");
+    let mut alice = open_profile(&alice_directory, b"alice-idempotent").expect("reopen Alice");
     let mut bob = open_profile(&bob_directory, b"bob-idempotent").expect("reopen Bob");
     assert_eq!(
         alice
