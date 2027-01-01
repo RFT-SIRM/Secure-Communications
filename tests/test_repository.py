@@ -628,9 +628,9 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn('"formal/identity-lifecycle/ProfileLifecycle.lean"', ci)
         self.assertIn("independently protected and monotonic", design)
         self.assertIn("recoveryrequired", design)
-        self.assertIn("stale snapshot", design)
+        self.assertIn("backup older than anchor", design)
         self.assertIn("profilelifecycle.lean", model_docs)
-        self.assertIn("durability flags are assumptions", model_docs)
+        self.assertIn("boolean evidence fields are assumptions", model_docs)
         self.assertIn("persistent mls profile lifecycle design", changelog)
 
 if __name__ == "__main__":
