@@ -30,7 +30,7 @@ The journal's `operationId` is a durable idempotency key, not merely a trace ide
 ### Identifier and request binding
 
 - An application caller supplies a cryptographically random 128-bit identifier before the first outbound operation and durably retains it until completion. Its 32-character lowercase hexadecimal representation is also used as the relay `Idempotency-Key`; retries must use the same identifier and exact ciphertext bytes.
-- For an inbound relay delivery, the stable delivery identity is the pair (mailbox ID, relay sequence). A client adapter may derive the 128-bit operation identifier as the first 16 bytes of SHA-256 over the domain separator `RFT-SIRM/Secure-Communications/MLS-inbound-delivery/v1\\0`, the 16-byte mailbox ID, and the 8-byte big-endian sequence. A relay sequence without its mailbox ID is not a globally unique identifier. Direct non-relay callers must supply and retain their own stable 128-bit identifier.
+- For an inbound relay delivery, the stable delivery identity is the pair (mailbox ID, relay sequence). A client adapter may derive the 128-bit operation identifier as the first 16 bytes of SHA-256 over the domain separator `RFT-SIRM/Secure-Communications/MLS-inbound-delivery/v1\0`, the 16-byte mailbox ID, and the 8-byte big-endian sequence. A relay sequence without its mailbox ID is not a globally unique identifier. Direct non-relay callers must supply and retain their own stable 128-bit identifier.
 - The request commitment is domain-separated and binds the profile, operation kind, MLS group identifier where applicable, and exact request bytes. For outbound application messages the request bytes are the plaintext supplied to the API; for inbound application messages they are the exact serialized MLS ciphertext. No trimming, re-encoding, or semantic normalization is allowed.
 - An identifier is scoped to one persistent profile. It is not a credential, proof of sender identity, or replacement for MLS authentication and replay protection.
 
@@ -48,7 +48,7 @@ The relay currently retains its own idempotency record only for its configured m
 
 ### Formal and implementation boundary
 
-The current Lean transition model binds an operation identifier and request/result commitments to the in-flight journal, but it does not yet model a completed-operation ledger, duplicate-request lookup, idempotency conflicts, or tombstone retention. Those properties must be added to the formal model before the Rust outbox API is considered a refinement of it.
+The current Lean transition model binds an operation identifier and request/result commitments to the in-flight journal, but it does not yet model a completed-operation ledger, duplicate-request lookup, idempotency conflicts, tombstone retention, the consuming application's acknowledgement, or the outbound relay-delivery receipt. Those properties must be added to the formal model before the Rust outbox API is considered a refinement of it.
 
 The first runtime increment should cover outbound and inbound application messages only. KeyPackage creation/consumption, Welcome acceptance, Commit/proposal application, and credential/profile-key changes remain separate operation classes and must receive equivalent idempotent recovery semantics before strict per-transition anchoring is enabled. The SQLCipher-backed operation ledger alone does not detect restoration of an older valid profile snapshot and must not be described as anti-rollback protection.
 
@@ -68,7 +68,7 @@ The first runtime increment should cover outbound and inbound application messag
 
 6. **Expose the operation result.** Return outbound ciphertext or release authenticated inbound plaintext only after the database and anchor agree at the target generation and the journal/result evidence is durable.
 
-7. **Acknowledge relay delivery.** For inbound relay items, send the relay acknowledgement only after the anchored MLS state and recoverable inbound result are durably published. Plaintext release and relay acknowledgement are separate external effects; both are gated by the same published generation. Keep the journal until the result has been released and the required relay acknowledgement has completed.
+7. **Acknowledge relay delivery.** For inbound relay items, send the relay acknowledgement only after the anchored MLS state and recoverable inbound result are durably published and the consuming application has confirmed durable handling of that result. Plaintext release, application acknowledgement, and relay acknowledgement are separate external effects; all are gated by the same published generation. Keep the journal until the result has been released and both required acknowledgements have completed.
 
 8. **Complete and retire the journal.** Only after the operation's external effects are complete may the journal and staged-transition markers be retired and the profile return to Ready.
 
