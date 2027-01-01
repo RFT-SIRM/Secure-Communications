@@ -462,9 +462,7 @@ where
         })?;
         let staged = staged?;
 
-        let inviter_leaf = staged
-            .welcome_sender()
-            .map_err(MlsClientError::new)?;
+        let inviter_leaf = staged.welcome_sender().map_err(MlsClientError::new)?;
         if inviter_leaf.credential().serialized_content() != expected_inviter.identity()
             || inviter_leaf.signature_key().as_slice() != expected_inviter.signature_public_key()
         {

@@ -104,7 +104,10 @@ fn persistent_profiles_resume_group_state_and_ratchets_after_restart() {
 
     assert_eq!(alice.member_count().expect("restored Alice group"), 2);
     assert_eq!(bob.member_count().expect("restored Bob group"), 2);
-    assert_eq!(alice.credential_pin().expect("restored Alice pin"), alice_pin);
+    assert_eq!(
+        alice.credential_pin().expect("restored Alice pin"),
+        alice_pin
+    );
     assert_eq!(bob.credential_pin().expect("restored Bob pin"), bob_pin);
 
     assert!(
@@ -147,11 +150,9 @@ fn rejected_welcome_consumes_one_time_key_package() {
     let invitation = alice
         .create_group_and_invite(&bob_key_package, &bob_pin)
         .expect("create group and invite Bob");
-    let wrong_label_pin = MlsCredentialPin::new(
-        b"unexpected-inviter",
-        alice_pin.signature_public_key(),
-    )
-    .expect("construct wrong inviter pin");
+    let wrong_label_pin =
+        MlsCredentialPin::new(b"unexpected-inviter", alice_pin.signature_public_key())
+            .expect("construct wrong inviter pin");
 
     assert!(
         bob.join_group(&invitation.welcome, &wrong_label_pin)
@@ -159,8 +160,7 @@ fn rejected_welcome_consumes_one_time_key_package() {
         "the wrong expected inviter identity must be rejected"
     );
     assert!(
-        bob.join_group(&invitation.welcome, &alice_pin)
-            .is_err(),
+        bob.join_group(&invitation.welcome, &alice_pin).is_err(),
         "the KeyPackage consumed while staging a rejected Welcome must not be reusable"
     );
 }
@@ -186,14 +186,18 @@ fn persistent_profiles_reject_credential_label_reuse_with_different_keys() {
         .create_group_and_invite(&impostor_key_package, &bob_pin)
         .is_err());
 
-    let expected_alice = open_profile(&expected_alice_directory, b"alice-device-1")
-        .expect("create expected Alice");
-    let expected_alice_pin = expected_alice.credential_pin().expect("export expected Alice pin");
+    let expected_alice =
+        open_profile(&expected_alice_directory, b"alice-device-1").expect("create expected Alice");
+    let expected_alice_pin = expected_alice
+        .credential_pin()
+        .expect("export expected Alice pin");
     let mut impostor_alice = open_profile(&impostor_alice_directory, b"alice-device-1")
         .expect("open same-label Alice impostor");
     let mut bob_receiver = open_profile(&bob_receiver_directory, b"bob-device-1")
         .expect("create Bob receiver profile");
-    let bob_receiver_pin = bob_receiver.credential_pin().expect("export Bob receiver pin");
+    let bob_receiver_pin = bob_receiver
+        .credential_pin()
+        .expect("export Bob receiver pin");
     let key_package = bob_receiver
         .create_key_package()
         .expect("create receiver KeyPackage");

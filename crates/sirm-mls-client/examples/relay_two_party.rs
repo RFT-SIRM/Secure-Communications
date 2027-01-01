@@ -46,8 +46,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "00000000000000000000000000000001",
     )?;
     let received_key_package = receive_one(&relay, &alice_reader, 0)?;
-    let invitation =
-        alice.create_group_and_invite(&received_key_package.envelope, &bob_pin)?;
+    let invitation = alice.create_group_and_invite(&received_key_package.envelope, &bob_pin)?;
     relay.acknowledge(&alice_reader, received_key_package.sequence)?;
 
     // Welcome establishes Bob's initial group state. The creator has already

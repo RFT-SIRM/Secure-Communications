@@ -1,4 +1,6 @@
-use sirm_mls_client::{MlsClient, MlsCredentialPin, MAX_APPLICATION_MESSAGE_BYTES, MAX_MLS_MESSAGE_BYTES};
+use sirm_mls_client::{
+    MlsClient, MlsCredentialPin, MAX_APPLICATION_MESSAGE_BYTES, MAX_MLS_MESSAGE_BYTES,
+};
 
 fn established_pair() -> (MlsClient, MlsClient) {
     let mut alice = MlsClient::new(b"alice-device-1").expect("create Alice");
@@ -91,8 +93,7 @@ fn public_control_messages_are_not_accepted_as_application_payloads() {
     let invitation = alice
         .create_group_and_invite(&key_package, &bob_pin)
         .unwrap();
-    bob.join_group(&invitation.welcome, &alice_pin)
-        .unwrap();
+    bob.join_group(&invitation.welcome, &alice_pin).unwrap();
 
     // The Add commit is a public MLS control message, not an application payload.
     assert!(bob.process_application_message(&invitation.commit).is_err());
@@ -141,11 +142,8 @@ fn key_package_requires_matching_identity_and_signature_key() {
 
     // A valid KeyPackage must also fail when the expected identity label differs.
     let bob_key_package = bob.create_key_package().expect("create Bob KeyPackage");
-    let wrong_label = MlsCredentialPin::new(
-        b"unexpected-device",
-        bob_pin.signature_public_key(),
-    )
-    .expect("construct wrong-label pin");
+    let wrong_label = MlsCredentialPin::new(b"unexpected-device", bob_pin.signature_public_key())
+        .expect("construct wrong-label pin");
     assert!(alice
         .create_group_and_invite(&bob_key_package, &wrong_label)
         .is_err());
@@ -165,8 +163,7 @@ fn welcome_requires_matching_identity_and_signature_key() {
     let expected_alice_pin = expected_alice
         .credential_pin()
         .expect("export expected Alice pin");
-    let mut impostor_alice =
-        MlsClient::new(b"alice-device-1").expect("create same-label impostor");
+    let mut impostor_alice = MlsClient::new(b"alice-device-1").expect("create same-label impostor");
     let mut bob = MlsClient::new(b"bob-device-1").expect("create Bob");
     let bob_pin = bob.credential_pin().expect("export Bob pin");
 
