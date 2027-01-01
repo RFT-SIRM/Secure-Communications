@@ -229,8 +229,7 @@ fn persistent_profile_local_generation_tracks_committed_operations_and_survives_
     drop(alice);
     drop(bob);
 
-    let alice =
-        open_profile(&alice_directory, b"alice-generation").expect("reopen Alice profile");
+    let alice = open_profile(&alice_directory, b"alice-generation").expect("reopen Alice profile");
     let bob = open_profile(&bob_directory, b"bob-generation").expect("reopen Bob profile");
     assert_eq!(alice.local_state_generation().expect("Alice generation"), 2);
     assert_eq!(bob.local_state_generation().expect("Bob generation"), 4);
