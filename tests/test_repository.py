@@ -581,13 +581,13 @@ class RepositoryStructureTests(unittest.TestCase):
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, model)
-        self.assertNotRegex(model, r"\\b(?:sorry|admit|axiom)\\b")
+        self.assertNotRegex(model, r"\b(?:sorry|admit|axiom)\b")
         self.assertIn('lake-check: "paranoid"', workflow)
         self.assertIn("axiom-audit: true", workflow)
-        self.assertIn("formal/identity-lifecycle/IdentityLifecycle.lean", manifest)
+        self.assertIn("recursive-include formal *.lean *.toml", manifest)
         self.assertIn('"formal/identity-lifecycle/IdentityLifecycle.lean"', ci)
         self.assertIn("identity lifecycle formal model", design)
-        self.assertIn("policyapproval", model_docs)
+        self.assertIn("abstract authorization proposition", model_docs)
         self.assertIn("does not prove", model_docs)
         self.assertIn("identity lifecycle model", verification)
         self.assertIn("abstract lean 4 identity/device lifecycle model", changelog)
