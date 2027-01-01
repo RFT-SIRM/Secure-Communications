@@ -175,7 +175,17 @@ def retryDisposition
             else if state.phase = .published then
               if state.anchorAvailable then
                 if state.databaseGeneration = state.anchorGeneration then
-                  if state.resultDurable then .returnPublishedResult else .recoveryRequired
+                  if state.resultDurable then
+                    if journal.kind = .inboundApplicationMessage then
+                      if state.applicationAcknowledged then .resumePending
+                      else .returnPublishedResult
+                    else if journal.kind = .outboundApplicationMessage then
+                      if state.relayDeliveryAcknowledged then .resumePending
+                      else .returnPublishedResult
+                    else
+                      .returnPublishedResult
+                  else
+                    .recoveryRequired
                 else
                   .recoveryRequired
               else
@@ -756,11 +766,46 @@ theorem matching_published_retry_returns_durable_result
     (isPublished : state.phase = .published)
     (anchorIsAvailable : state.anchorAvailable = true)
     (databaseMatchesAnchor : state.databaseGeneration = state.anchorGeneration)
-    (resultIsDurable : state.resultDurable = true) :
+    (resultIsDurable : state.resultDurable = true)
+    (applicationWasNotAcknowledged : state.applicationAcknowledged = false)
+    (outboundDeliveryWasNotAcknowledged : state.relayDeliveryAcknowledged = false) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .returnPublishedResult := by
   simp [retryDisposition, journalMatches, isPublished, anchorIsAvailable,
-    databaseMatchesAnchor, resultIsDurable]
+    databaseMatchesAnchor, resultIsDurable, applicationWasNotAcknowledged,
+    outboundDeliveryWasNotAcknowledged]
+
+theorem acknowledged_inbound_retry_resumes_without_redelivery
+    (state : ProfileState)
+    (entry : TransitionJournal)
+    (journalMatches : state.journal = some entry)
+    (isInbound : entry.kind = .inboundApplicationMessage)
+    (isPublished : state.phase = .published)
+    (anchorIsAvailable : state.anchorAvailable = true)
+    (databaseMatchesAnchor : state.databaseGeneration = state.anchorGeneration)
+    (resultIsDurable : state.resultDurable = true)
+    (applicationWasAcknowledged : state.applicationAcknowledged = true) :
+    retryDisposition state entry.operationId entry.kind entry.requestCommitment =
+      .resumePending := by
+  simp [retryDisposition, journalMatches, isInbound, isPublished,
+    anchorIsAvailable, databaseMatchesAnchor, resultIsDurable,
+    applicationWasAcknowledged]
+
+theorem acknowledged_outbound_retry_resumes_without_redelivery
+    (state : ProfileState)
+    (entry : TransitionJournal)
+    (journalMatches : state.journal = some entry)
+    (isOutbound : entry.kind = .outboundApplicationMessage)
+    (isPublished : state.phase = .published)
+    (anchorIsAvailable : state.anchorAvailable = true)
+    (databaseMatchesAnchor : state.databaseGeneration = state.anchorGeneration)
+    (resultIsDurable : state.resultDurable = true)
+    (deliveryWasAcknowledged : state.relayDeliveryAcknowledged = true) :
+    retryDisposition state entry.operationId entry.kind entry.requestCommitment =
+      .resumePending := by
+  simp [retryDisposition, journalMatches, isOutbound, isPublished,
+    anchorIsAvailable, databaseMatchesAnchor, resultIsDurable,
+    deliveryWasAcknowledged]
 
 
 theorem transition_preserves_completed_operation_tombstones
