@@ -26,9 +26,30 @@ inductive TransactionPhase where
   | recoveryRequired
   deriving DecidableEq, Repr
 
+/-- Result of classifying a retry against the current profile operation state. -/
+inductive RetryDisposition where
+  | executeNew
+  | returnPublishedResult
+  | alreadyCompleted
+  | rejectConflict
+  | resumePending
+  | recoveryRequired
+  | blockedByPendingOperation
+  deriving DecidableEq, Repr
+
 /-- An inbound relay item must not be acknowledged before its MLS state is durable. -/
 def RelayAcknowledgementRequired : OperationKind → Prop
   | .inboundApplicationMessage => True
+  | _ => False
+
+/-- Inbound plaintext is not complete until its consuming application confirms durable handling. -/
+def ApplicationAcknowledgementRequired : OperationKind → Prop
+  | .inboundApplicationMessage => True
+  | _ => False
+
+/-- Outbound ciphertext is not complete until the relay returns an accepted delivery receipt. -/
+def OutboundDeliveryReceiptRequired : OperationKind → Prop
+  | .outboundApplicationMessage => True
   | _ => False
 
 /--
@@ -48,6 +69,28 @@ structure TransitionJournal where
   deriving DecidableEq, Repr
 
 /--
+A completed-operation tombstone is retained after its result has been
+acknowledged. The result bytes may then be retired, but the operation identity
+and commitments remain to prevent a later retry from executing again.
+-/
+structure CompletedOperation where
+  operationId : Nat
+  kind : OperationKind
+  requestCommitment : Nat
+  resultCommitment : Nat
+  generation : Nat
+  deriving DecidableEq, Repr
+
+def findCompletedOperation :
+    List CompletedOperation → Nat → Option CompletedOperation
+  | [], _ => none
+  | operation :: rest, operationId =>
+      if operation.operationId = operationId then
+        some operation
+      else
+        findCompletedOperation rest operationId
+
+/--
 databaseGeneration describes the generation opened from the local database.
 anchorGeneration is the last authenticated value observed from the external
 provider. When anchorAvailable is false, anchorGeneration is only the last
@@ -65,7 +108,10 @@ structure ProfileState where
   journalDurable : Bool
   resultDurable : Bool
   resultReleased : Bool
+  applicationAcknowledged : Bool
   relayAcknowledged : Bool
+  relayDeliveryAcknowledged : Bool
+  completedOperations : List CompletedOperation
   deriving DecidableEq, Repr
 
 def initialState (profileCommitment : Nat) : ProfileState :=
@@ -80,7 +126,10 @@ def initialState (profileCommitment : Nat) : ProfileState :=
     journalDurable := false
     resultDurable := false
     resultReleased := false
-    relayAcknowledged := false }
+    applicationAcknowledged := false
+    relayAcknowledged := false
+    relayDeliveryAcknowledged := false
+    completedOperations := [] }
 
 /-- Only a fully reconciled Ready profile may start another state transition. -/
 def ProfileUsable (state : ProfileState) : Prop :=
@@ -93,7 +142,57 @@ def ProfileUsable (state : ProfileState) : Prop :=
   state.journalDurable = false ∧
   state.resultDurable = false ∧
   state.resultReleased = false ∧
-  state.relayAcknowledged = false
+  state.applicationAcknowledged = false ∧
+  state.relayAcknowledged = false ∧
+  state.relayDeliveryAcknowledged = false
+
+
+/--
+Classify a retry without changing profile state.
+
+An exact retry of a published in-flight operation may read its durable result.
+A matching operation whose anchor transition is still pending must resume that
+same journal; it must not start another MLS transition. A different request
+using the same identifier is a conflict. After acknowledgement and completion,
+the retained tombstone returns an already-completed disposition and prevents
+re-execution without redelivering retired plaintext/ciphertext.
+-/
+def retryDisposition
+    (state : ProfileState)
+    (operationId : Nat)
+    (kind : OperationKind)
+    (requestCommitment : Nat) : RetryDisposition :=
+  match state.journal with
+  | some journal =>
+      if journal.operationId = operationId then
+        if journal.kind = kind then
+          if journal.requestCommitment = requestCommitment then
+            if state.phase = .recoveryRequired then
+              .recoveryRequired
+            else if state.phase = .published then
+              if state.resultDurable then .returnPublishedResult else .recoveryRequired
+            else
+              .resumePending
+          else
+            .rejectConflict
+        else
+          .rejectConflict
+      else
+        .blockedByPendingOperation
+  | none =>
+      if state.phase = .ready then
+        match findCompletedOperation state.completedOperations operationId with
+        | none => .executeNew
+        | some completed =>
+            if completed.kind = kind then
+              if completed.requestCommitment = requestCommitment then
+                .alreadyCompleted
+              else
+                .rejectConflict
+            else
+              .rejectConflict
+      else
+        .recoveryRequired
 
 /--
 The result is staged durably with the new MLS state. For an inbound message
@@ -107,6 +206,8 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (kind : OperationKind)
       (operationId requestCommitment stagedStateCommitment resultCommitment : Nat)
       (isReady : state.phase = .ready)
+      (identifierIsNew :
+        retryDisposition state operationId kind requestCommitment = .executeNew)
       (anchorIsAvailable : state.anchorAvailable = true)
       (databaseMatchesAnchor : state.databaseGeneration = state.anchorGeneration)
       (noJournal : state.journal = none)
@@ -114,7 +215,9 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (noDurableJournal : state.journalDurable = false)
       (noDurableResult : state.resultDurable = false)
       (noReleasedResult : state.resultReleased = false)
+      (noApplicationAcknowledgement : state.applicationAcknowledged = false)
       (noRelayAcknowledgement : state.relayAcknowledged = false)
+      (noRelayDeliveryAcknowledgement : state.relayDeliveryAcknowledged = false)
       : TransitionStep state
           { state with
             phase := .prepared
@@ -220,8 +323,31 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
           { state with resultReleased := true }
 
   /--
+  The consuming application confirms that the released inbound plaintext has
+  been durably handled. This is separate from acknowledging/removing the relay
+  delivery, which may be retried after a crash.
+  -/
+  | acknowledgeApplication
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (entry : TransitionJournal)
+      (isPublished : state.phase = .published)
+      (isInbound : entry.kind = .inboundApplicationMessage)
+      (anchorIsAvailable : state.anchorAvailable = true)
+      (journalMatches : state.journal = some entry)
+      (profileMatches : entry.profileCommitment = state.profileCommitment)
+      (databaseMatchesTarget : state.databaseGeneration = entry.toGeneration)
+      (anchorMatchesTarget : state.anchorGeneration = entry.toGeneration)
+      (resultIsDurable : state.resultDurable = true)
+      (resultWasReleased : state.resultReleased = true)
+      (notYetAcknowledged : state.applicationAcknowledged = false)
+      : TransitionStep state
+          { state with applicationAcknowledged := true }
+
+  /--
   Relay acknowledgement is allowed only after the inbound MLS state and its
-  recoverable result have been published at the anchored generation.
+  recoverable result have been published and the consuming application has
+  durably acknowledged the plaintext.
   -/
   | acknowledgeRelay
       (state : ProfileState)
@@ -237,9 +363,31 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (stagedDatabaseIsDurable : state.stagedDatabaseDurable = true)
       (journalIsDurable : state.journalDurable = true)
       (resultIsDurable : state.resultDurable = true)
+      (applicationWasAcknowledged : state.applicationAcknowledged = true)
       (notYetAcknowledged : state.relayAcknowledged = false)
       : TransitionStep state
           { state with relayAcknowledged := true }
+
+  /--
+  An outbound relay receipt is recorded only after the published ciphertext
+  has been released and the relay has accepted its exact idempotency key.
+  -/
+  | acknowledgeOutboundDelivery
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (entry : TransitionJournal)
+      (isPublished : state.phase = .published)
+      (isOutbound : entry.kind = .outboundApplicationMessage)
+      (anchorIsAvailable : state.anchorAvailable = true)
+      (journalMatches : state.journal = some entry)
+      (profileMatches : entry.profileCommitment = state.profileCommitment)
+      (databaseMatchesTarget : state.databaseGeneration = entry.toGeneration)
+      (anchorMatchesTarget : state.anchorGeneration = entry.toGeneration)
+      (resultIsDurable : state.resultDurable = true)
+      (resultWasReleased : state.resultReleased = true)
+      (notYetAcknowledged : state.relayDeliveryAcknowledged = false)
+      : TransitionStep state
+          { state with relayDeliveryAcknowledged := true }
 
   /-- Retire the journal only after the result and any required relay ack complete. -/
   | complete
@@ -256,8 +404,14 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (journalIsDurable : state.journalDurable = true)
       (resultIsDurable : state.resultDurable = true)
       (resultWasReleased : state.resultReleased = true)
+      (requiredApplicationAckCompleted :
+        ApplicationAcknowledgementRequired entry.kind →
+          state.applicationAcknowledged = true)
       (requiredRelayAckCompleted :
         RelayAcknowledgementRequired entry.kind → state.relayAcknowledged = true)
+      (requiredOutboundReceiptCompleted :
+        OutboundDeliveryReceiptRequired entry.kind →
+          state.relayDeliveryAcknowledged = true)
       : TransitionStep state
           { state with
             phase := .ready
@@ -266,7 +420,15 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
             journalDurable := false
             resultDurable := false
             resultReleased := false
-            relayAcknowledged := false }
+            applicationAcknowledged := false
+            relayAcknowledged := false
+            relayDeliveryAcknowledged := false
+            completedOperations :=
+              { operationId := entry.operationId
+                kind := entry.kind
+                requestCommitment := entry.requestCommitment
+                resultCommitment := entry.resultCommitment
+                generation := entry.toGeneration } :: state.completedOperations }
 
   /-- Before anchor advancement, the old database remains authoritative. -/
   | abortPreparedBeforeAnchor
@@ -541,7 +703,7 @@ theorem recovery_required_is_not_usable
   rw [isRecoveryRequired] at isReady
   cases isReady
 
-theorem inbound_completion_requires_relay_ack
+theorem inbound_completion_requires_application_and_relay_ack
     (state next : ProfileState)
     (step : TransitionStep state next)
     (stateWasPublished : state.phase = .published)
@@ -549,7 +711,42 @@ theorem inbound_completion_requires_relay_ack
     (journalMatches : state.journal = some entry)
     (isInbound : entry.kind = .inboundApplicationMessage)
     (isComplete : next.phase = .ready) :
+    state.applicationAcknowledged = true ∧
     state.relayAcknowledged = true := by
-  cases step <;> simp_all [RelayAcknowledgementRequired]
+  cases step <;> simp_all
+    [RelayAcknowledgementRequired, ApplicationAcknowledgementRequired]
+
+theorem outbound_completion_requires_delivery_receipt
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (stateWasPublished : state.phase = .published)
+    (entry : TransitionJournal)
+    (journalMatches : state.journal = some entry)
+    (isOutbound : entry.kind = .outboundApplicationMessage)
+    (isComplete : next.phase = .ready) :
+    state.relayDeliveryAcknowledged = true := by
+  cases step <;> simp_all [OutboundDeliveryReceiptRequired]
+
+theorem matching_published_retry_returns_durable_result
+    (state : ProfileState)
+    (entry : TransitionJournal)
+    (journalMatches : state.journal = some entry)
+    (isPublished : state.phase = .published)
+    (resultIsDurable : state.resultDurable = true) :
+    retryDisposition state entry.operationId entry.kind entry.requestCommitment =
+      .returnPublishedResult := by
+  simp [retryDisposition, journalMatches, isPublished, resultIsDurable]
+
+theorem matching_completed_retry_never_executes_again
+    (state : ProfileState)
+    (entry : CompletedOperation)
+    (remaining : List CompletedOperation)
+    (noJournal : state.journal = none)
+    (isReady : state.phase = .ready)
+    (ledgerStartsWithEntry : state.completedOperations = entry :: remaining) :
+    retryDisposition state entry.operationId entry.kind entry.requestCommitment =
+      .alreadyCompleted := by
+  simp [retryDisposition, noJournal, isReady, ledgerStartsWithEntry,
+    findCompletedOperation]
 
 end SecureCommunications.MlsTransitionLifecycle
