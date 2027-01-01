@@ -41,7 +41,7 @@ The journal's `operationId` is a durable idempotency key, not merely a trace ide
 - Reusing an identifier with a different operation kind or request commitment is an idempotency conflict. The operation must fail without modifying MLS state or replacing the original record.
 - An outbound result remains in the durable outbox until the relay has returned an accepted delivery receipt. A retry before that acknowledgement resubmits the exact stored ciphertext with the same relay idempotency key. A timeout is an unknown delivery outcome, not proof of rejection.
 - An inbound plaintext result remains recoverable until the consuming application confirms that it has durably handled the result. The application acknowledgement and relay acknowledgement are separate effects: the relay item is acknowledged only after the local result has been durably consumed. If the process stops between those effects, recovery must recognize the already-acknowledged local operation and finish the relay acknowledgement without reprocessing the MLS message.
-- Acknowledged identifiers remain as tombstones containing at least the identifier, operation kind, and request commitment. A tombstone must never be silently expired and then treated as a new operation. The prototype has not selected a bounded compaction or retention protocol; until one is formally specified, tombstones are retained for the lifetime of the profile and storage growth is an explicit limitation.
+- Acknowledged identifiers remain as tombstones containing at least the identifier, operation kind, and request commitment. A tombstone must never be silently expired and then treated as a new operation. The completed ledger must contain at most one tombstone per operation ID: a non-unique ledger is treated as a recovery condition, and completion is allowed only for an ID absent from the ledger. The model proves that every transition preserves this uniqueness invariant. The prototype has not selected a bounded compaction or retention protocol; until one is formally specified, tombstones are retained for the lifetime of the profile and storage growth is an explicit limitation.
 - Result delivery is at-least-once until the consuming side acknowledges it. This contract makes the local MLS transition idempotent; it does not make arbitrary application side effects exactly-once. A consumer must make its own durable side effect and local acknowledgement atomic, or make the side effect idempotent.
 
 The relay currently retains its own idempotency record only for its configured message TTL (seven days by default). That transport window does not replace the longer-lived profile outbox: after relay expiry, resubmitting an unacknowledged stored ciphertext may create a new relay sequence, while MLS replay protection remains the recipient-side guard against applying the same MLS message twice.
@@ -100,9 +100,10 @@ The Lean transition relation models these boundaries:
 - safe abort when an authenticated read proves the anchor unchanged;
 - RecoveryRequired when the command outcome is unknown or the observed value is unexpected;
 - restart recovery when the exact target generation is observed;
-- fail-closed startup when no recoverable journal accompanies a DB/anchor mismatch.
+- fail-closed startup when no recoverable journal accompanies a DB/anchor mismatch;
+- unique completed-operation identifiers, with fail-closed classification of a corrupted/non-unique ledger and transition-preservation proof.
 
-The model includes theorem statements for profile-commitment preservation, pre-anchor generation preservation, publication alignment, release/acknowledgement ordering, unknown-outcome fail-closed behavior, unusable RecoveryRequired states, and the inbound completion acknowledgement condition.
+The model includes theorem statements for profile-commitment preservation, pre-anchor generation preservation, publication alignment, release/acknowledgement ordering, unknown-outcome fail-closed behavior, unusable RecoveryRequired states, inbound completion acknowledgement, and preservation of unique completed-operation identifiers.
 
 ## Explicit limitations and next implementation gates
 

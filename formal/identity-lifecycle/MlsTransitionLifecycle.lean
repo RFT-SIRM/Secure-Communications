@@ -115,6 +115,10 @@ structure ProfileState where
   completedOperations : List CompletedOperation
   deriving DecidableEq, Repr
 
+/-- The completed-operation ledger has at most one tombstone for each operation identifier. -/
+def CompletedOperationIdsUnique (state : ProfileState) : Prop :=
+  (state.completedOperations.map (fun operation => operation.operationId)).Nodup
+
 def initialState (profileCommitment : Nat) : ProfileState :=
   { profileCommitment := profileCommitment
     databaseGeneration := 0
@@ -147,7 +151,8 @@ def ProfileUsable (state : ProfileState) : Prop :=
   state.applicationAcknowledged = false ∧
   state.relayAcknowledged = false ∧
   state.relayDeliveryAcknowledged = false ∧
-  state.completedLedgerDurable = true
+  state.completedLedgerDurable = true ∧
+  CompletedOperationIdsUnique state
 
 
 /--
@@ -160,61 +165,66 @@ using the same identifier is a conflict. After acknowledgement and completion,
 the retained tombstone returns an already-completed disposition and prevents
 re-execution without redelivering retired plaintext/ciphertext.
 -/
-def retryDisposition
+noncomputable def retryDisposition
     (state : ProfileState)
     (operationId : Nat)
     (kind : OperationKind)
-    (requestCommitment : Nat) : RetryDisposition :=
-  match state.journal with
-  | some journal =>
-      if journal.operationId = operationId then
-        if journal.kind = kind then
-          if journal.requestCommitment = requestCommitment then
-            if state.phase = .recoveryRequired then
-              .recoveryRequired
-            else if state.phase = .published then
-              if state.anchorAvailable then
-                if state.databaseGeneration = state.anchorGeneration then
-                  if state.resultDurable then
-                    if journal.kind = .inboundApplicationMessage then
-                      if state.applicationAcknowledged then .resumePending
-                      else .returnPublishedResult
-                    else if journal.kind = .outboundApplicationMessage then
-                      if state.relayDeliveryAcknowledged then .resumePending
-                      else .returnPublishedResult
-                    else
-                      .returnPublishedResult
-                  else
+    (requestCommitment : Nat) : RetryDisposition := by
+  classical
+  exact
+    if state.completedLedgerDurable then
+      if CompletedOperationIdsUnique state then
+        match state.journal with
+        | some journal =>
+            if journal.operationId = operationId then
+              if journal.kind = kind then
+                if journal.requestCommitment = requestCommitment then
+                  if state.phase = .recoveryRequired then
                     .recoveryRequired
-                else
-                  .recoveryRequired
-              else
-                .recoveryRequired
-            else
-              .resumePending
-          else
-            .rejectConflict
-        else
-          .rejectConflict
-      else
-        .blockedByPendingOperation
-  | none =>
-      if state.phase = .ready then
-        if state.completedLedgerDurable then
-          match findCompletedOperation state.completedOperations operationId with
-          | none => .executeNew
-          | some completed =>
-              if completed.kind = kind then
-                if completed.requestCommitment = requestCommitment then
-                  .alreadyCompleted
+                  else if state.phase = .published then
+                    if state.anchorAvailable then
+                      if state.databaseGeneration = state.anchorGeneration then
+                        if state.resultDurable then
+                          if journal.kind = .inboundApplicationMessage then
+                            if state.applicationAcknowledged then .resumePending
+                            else .returnPublishedResult
+                          else if journal.kind = .outboundApplicationMessage then
+                            if state.relayDeliveryAcknowledged then .resumePending
+                            else .returnPublishedResult
+                          else
+                            .returnPublishedResult
+                        else
+                          .recoveryRequired
+                      else
+                        .recoveryRequired
+                    else
+                      .recoveryRequired
+                  else
+                    .resumePending
                 else
                   .rejectConflict
               else
                 .rejectConflict
-        else
-          .recoveryRequired
+            else
+              .blockedByPendingOperation
+        | none =>
+            if state.phase = .ready then
+              match findCompletedOperation state.completedOperations operationId with
+              | none => .executeNew
+              | some completed =>
+                  if completed.kind = kind then
+                    if completed.requestCommitment = requestCommitment then
+                      .alreadyCompleted
+                    else
+                      .rejectConflict
+                  else
+                    .rejectConflict
+            else
+              .recoveryRequired
       else
         .recoveryRequired
+    else
+      .recoveryRequired
 
 /--
 The result is staged durably with the new MLS state. For an inbound message
@@ -437,6 +447,9 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (requiredOutboundReceiptCompleted :
         OutboundDeliveryReceiptRequired entry.kind →
           state.relayDeliveryAcknowledged = true)
+      (completedOperationIdIsFresh :
+        entry.operationId ∉ state.completedOperations.map
+          (fun operation => operation.operationId))
       : TransitionStep state
           { state with
             phase := .ready
@@ -639,7 +652,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
 
 theorem initialState_is_usable (profileCommitment : Nat) :
     ProfileUsable (initialState profileCommitment) := by
-  simp [ProfileUsable, initialState]
+  simp [ProfileUsable, CompletedOperationIdsUnique, initialState]
 
 theorem transition_preserves_profile_commitment
     (state next : ProfileState)
@@ -711,9 +724,10 @@ theorem unexpected_anchor_observation_stays_blocked
 theorem completion_or_safe_abort_restores_usable_profile
     (state next : ProfileState)
     (step : TransitionStep state next)
+    (ledgerIdsWereUnique : CompletedOperationIdsUnique state)
     (nextIsReady : next.phase = .ready) :
     ProfileUsable next := by
-  cases step <;> simp_all [ProfileUsable]
+  cases step <;> simp_all [ProfileUsable, CompletedOperationIdsUnique, List.nodup_cons]
   
 theorem ready_transition_from_prepared_or_recovery_requires_bound_exact_journal
     (state next : ProfileState)
@@ -762,6 +776,8 @@ theorem outbound_completion_requires_delivery_receipt
 theorem matching_published_retry_returns_durable_result
     (state : ProfileState)
     (entry : TransitionJournal)
+    (ledgerIsDurable : state.completedLedgerDurable = true)
+    (ledgerIdsAreUnique : CompletedOperationIdsUnique state)
     (journalMatches : state.journal = some entry)
     (isPublished : state.phase = .published)
     (anchorIsAvailable : state.anchorAvailable = true)
@@ -771,13 +787,19 @@ theorem matching_published_retry_returns_durable_result
     (outboundDeliveryWasNotAcknowledged : state.relayDeliveryAcknowledged = false) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .returnPublishedResult := by
-  simp [retryDisposition, journalMatches, isPublished, anchorIsAvailable,
+  have ledgerIdsAreUnique' :
+      (state.completedOperations.map (fun operation => operation.operationId)).Nodup := by
+    simpa [CompletedOperationIdsUnique] using ledgerIdsAreUnique
+  simp [retryDisposition, CompletedOperationIdsUnique, ledgerIsDurable,
+    ledgerIdsAreUnique', journalMatches, isPublished, anchorIsAvailable,
     databaseMatchesAnchor, resultIsDurable, applicationWasNotAcknowledged,
     outboundDeliveryWasNotAcknowledged]
 
 theorem acknowledged_inbound_retry_resumes_without_redelivery
     (state : ProfileState)
     (entry : TransitionJournal)
+    (ledgerIsDurable : state.completedLedgerDurable = true)
+    (ledgerIdsAreUnique : CompletedOperationIdsUnique state)
     (journalMatches : state.journal = some entry)
     (isInbound : entry.kind = .inboundApplicationMessage)
     (isPublished : state.phase = .published)
@@ -787,13 +809,19 @@ theorem acknowledged_inbound_retry_resumes_without_redelivery
     (applicationWasAcknowledged : state.applicationAcknowledged = true) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .resumePending := by
-  simp [retryDisposition, journalMatches, isInbound, isPublished,
+  have ledgerIdsAreUnique' :
+      (state.completedOperations.map (fun operation => operation.operationId)).Nodup := by
+    simpa [CompletedOperationIdsUnique] using ledgerIdsAreUnique
+  simp [retryDisposition, CompletedOperationIdsUnique, ledgerIsDurable,
+    ledgerIdsAreUnique', journalMatches, isInbound, isPublished,
     anchorIsAvailable, databaseMatchesAnchor, resultIsDurable,
     applicationWasAcknowledged]
 
 theorem acknowledged_outbound_retry_resumes_without_redelivery
     (state : ProfileState)
     (entry : TransitionJournal)
+    (ledgerIsDurable : state.completedLedgerDurable = true)
+    (ledgerIdsAreUnique : CompletedOperationIdsUnique state)
     (journalMatches : state.journal = some entry)
     (isOutbound : entry.kind = .outboundApplicationMessage)
     (isPublished : state.phase = .published)
@@ -803,7 +831,11 @@ theorem acknowledged_outbound_retry_resumes_without_redelivery
     (deliveryWasAcknowledged : state.relayDeliveryAcknowledged = true) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .resumePending := by
-  simp [retryDisposition, journalMatches, isOutbound, isPublished,
+  have ledgerIdsAreUnique' :
+      (state.completedOperations.map (fun operation => operation.operationId)).Nodup := by
+    simpa [CompletedOperationIdsUnique] using ledgerIdsAreUnique
+  simp [retryDisposition, CompletedOperationIdsUnique, ledgerIsDurable,
+    ledgerIdsAreUnique', journalMatches, isOutbound, isPublished,
     anchorIsAvailable, databaseMatchesAnchor, resultIsDurable,
     deliveryWasAcknowledged]
 
@@ -815,6 +847,17 @@ theorem transition_preserves_completed_operation_tombstones
     (wasRecorded : operation ∈ state.completedOperations) :
     operation ∈ next.completedOperations := by
   cases step <;> simp_all
+
+theorem initialState_has_unique_completed_operation_ids (profileCommitment : Nat) :
+    CompletedOperationIdsUnique (initialState profileCommitment) := by
+  simp [CompletedOperationIdsUnique, initialState]
+
+theorem transition_preserves_unique_completed_operation_ids
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (uniqueBefore : CompletedOperationIdsUnique state) :
+    CompletedOperationIdsUnique next := by
+  cases step <;> simp_all [CompletedOperationIdsUnique, List.nodup_cons]
 
 theorem inbound_relay_acknowledgement_requires_application_ack
     (state next : ProfileState)
@@ -839,10 +882,36 @@ theorem matching_completed_retry_never_executes_again
     (noJournal : state.journal = none)
     (isReady : state.phase = .ready)
     (ledgerIsDurable : state.completedLedgerDurable = true)
+    (ledgerIdsAreUnique : CompletedOperationIdsUnique state)
     (ledgerStartsWithEntry : state.completedOperations = entry :: remaining) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .alreadyCompleted := by
-  simp [retryDisposition, noJournal, isReady, ledgerIsDurable,
+  have ledgerIdsAreUnique' :
+      (state.completedOperations.map (fun operation => operation.operationId)).Nodup := by
+    simpa [CompletedOperationIdsUnique] using ledgerIdsAreUnique
+  have ledgerIdsAreUniqueForEntry :
+      (entry.operationId ::
+        remaining.map (fun operation => operation.operationId)).Nodup := by
+    simpa [ledgerStartsWithEntry] using ledgerIdsAreUnique'
+  have entryNotInRemaining :
+      entry.operationId ∉ remaining.map (fun operation => operation.operationId) :=
+    (List.nodup_cons.mp ledgerIdsAreUniqueForEntry).1
+  simp [retryDisposition, CompletedOperationIdsUnique, noJournal, isReady,
+    ledgerIsDurable, ledgerIdsAreUniqueForEntry, entryNotInRemaining,
     ledgerStartsWithEntry, findCompletedOperation]
+
+theorem nonUniqueCompletedLedger_fails_closed
+    (state : ProfileState)
+    (operationId : Nat)
+    (kind : OperationKind)
+    (requestCommitment : Nat)
+    (ledgerIsDurable : state.completedLedgerDurable = true)
+    (ledgerIdsAreNotUnique : ¬ CompletedOperationIdsUnique state) :
+    retryDisposition state operationId kind requestCommitment = .recoveryRequired := by
+  have ledgerIdsAreNotUnique' :
+      ¬ (state.completedOperations.map (fun operation => operation.operationId)).Nodup := by
+    simpa [CompletedOperationIdsUnique] using ledgerIdsAreNotUnique
+  simp [retryDisposition, CompletedOperationIdsUnique, ledgerIsDurable,
+    ledgerIdsAreNotUnique']
 
 end SecureCommunications.MlsTransitionLifecycle
