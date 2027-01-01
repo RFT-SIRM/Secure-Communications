@@ -13,7 +13,7 @@
 | Project type | Research and software engineering |
 | Public status | Public repository |
 | Version | 0.2.0 (published release; 2026-12-31) |
-| Current stage | Published v0.2.0 relay; experimental relay-backed MLS client, encrypted persistent profiles, and native OS credential-store key provisioning on untagged main |
+| Current stage | Published v0.2.0 relay; experimental relay-backed MLS client, encrypted persistent sqlite profiles, and native OS credential-store key provisioning on untagged main |
 | Maturity | Experimental relay-backed MLS and persistent-profile integration; native profile-key storage is experimental; authenticated identity/device lifecycle, key recovery, and independent integration audit remain open |
 | Initial documentation baseline | 31 December 2026 |
 | License | BUSL-1.1; see the complete LICENSE file |

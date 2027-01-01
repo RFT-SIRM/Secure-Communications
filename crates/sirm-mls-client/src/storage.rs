@@ -102,10 +102,7 @@ impl SqliteMlsProvider {
     /// neither value is stored as keyring metadata. The per-profile lock is acquired
     /// before the credential is read or created, preventing concurrent first-open
     /// operations from racing to replace one another's key.
-    pub(crate) fn open_with_system_keyring(
-        data_directory: &Path,
-        identity: &[u8],
-    ) -> Result<Self> {
+    pub(crate) fn open_with_system_keyring(data_directory: &Path, identity: &[u8]) -> Result<Self> {
         let lock_file = lock_profile(data_directory)?;
         let database_exists = profile_database_exists(data_directory)?;
         let account = profile_keyring_account(data_directory, identity)?;
