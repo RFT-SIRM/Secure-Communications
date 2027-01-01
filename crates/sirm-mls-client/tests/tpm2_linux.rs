@@ -25,6 +25,16 @@ fn test_index_auth() -> Vec<u8> {
         .into_bytes()
 }
 
+fn hex_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut encoded = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        encoded.push(HEX[(byte >> 4) as usize] as char);
+        encoded.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    encoded
+}
+
 fn read_simulator_nv_name(index: u32) -> Vec<u8> {
     let tcti = TctiNameConf::from_environment_variable()
         .expect("TCTI must be configured for the TPM simulator");
@@ -45,6 +55,15 @@ fn linux_tpm2_counter_transport_advances_a_provisioned_swtpm_counter() {
     let index = test_index();
     let index_auth = test_index_auth();
     let expected_name = read_simulator_nv_name(index);
+    let actual_name_hex = hex_encode(&expected_name);
+    println!("TPM2_NV_NAME_HEX={actual_name_hex}");
+
+    if let Ok(pinned_name_hex) = std::env::var("SIRM_TEST_TPM2_EXPECTED_NAME_HEX") {
+        assert_eq!(
+            actual_name_hex, pinned_name_hex,
+            "redefining the same NV index on one TPM must preserve its NV Name"
+        );
+    }
 
     // Refuse to attach when the profile's separately pinned NV Name is wrong.
     let mut wrong_name = expected_name.clone();
@@ -61,6 +80,15 @@ fn linux_tpm2_counter_transport_advances_a_provisioned_swtpm_counter() {
 
     let mut counter = MonotonicCounter::new(transport);
     let before = counter.read().expect("read simulator counter");
+    if let Ok(minimum) = std::env::var("SIRM_TEST_TPM2_MIN_GENERATION") {
+        let minimum = minimum
+            .parse::<u64>()
+            .expect("SIRM_TEST_TPM2_MIN_GENERATION must be a u64");
+        assert!(
+            before > minimum,
+            "a newly defined counter with the same Name must start above every previous value on this TPM"
+        );
+    }
     let receipt = counter
         .advance_exactly_one(before)
         .expect("advance exactly one counter generation");
