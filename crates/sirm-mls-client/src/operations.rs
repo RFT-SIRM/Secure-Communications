@@ -78,20 +78,21 @@ impl RelayDeliveryId {
 
     /// Parse the relay's canonical 32-character lowercase hexadecimal mailbox
     /// ID and construct its delivery identity.
-    pub fn from_mailbox_id(
-        mailbox_id: &str,
-        sequence: u64,
-    ) -> std::result::Result<Self, String> {
+    pub fn from_mailbox_id(mailbox_id: &str, sequence: u64) -> std::result::Result<Self, String> {
         if mailbox_id.len() != 32 {
-            return Err("relay mailbox ID must contain 32 lowercase hexadecimal characters".to_owned());
+            return Err(
+                "relay mailbox ID must contain 32 lowercase hexadecimal characters".to_owned(),
+            );
         }
         let bytes = mailbox_id.as_bytes();
         let mut decoded = [0_u8; 16];
         for index in 0..16 {
-            let high = decode_hex_nibble(bytes[index * 2])
-                .ok_or_else(|| "relay mailbox ID is not canonical lowercase hexadecimal".to_owned())?;
-            let low = decode_hex_nibble(bytes[index * 2 + 1])
-                .ok_or_else(|| "relay mailbox ID is not canonical lowercase hexadecimal".to_owned())?;
+            let high = decode_hex_nibble(bytes[index * 2]).ok_or_else(|| {
+                "relay mailbox ID is not canonical lowercase hexadecimal".to_owned()
+            })?;
+            let low = decode_hex_nibble(bytes[index * 2 + 1]).ok_or_else(|| {
+                "relay mailbox ID is not canonical lowercase hexadecimal".to_owned()
+            })?;
             decoded[index] = (high << 4) | low;
         }
         Self::new(decoded, sequence)
@@ -145,10 +146,7 @@ pub enum OperationOutcome<T> {
     /// The operation has a durable result that is still pending external acknowledgement.
     Pending(T),
     /// The application has handled the plaintext; finish this exact relay acknowledgement.
-    ResumeInboundRelayAcknowledgement {
-        delivery: RelayDeliveryId,
-    },
+    ResumeInboundRelayAcknowledgement { delivery: RelayDeliveryId },
     /// The operation is complete and retained as an idempotency tombstone.
     AlreadyCompleted,
 }
-
