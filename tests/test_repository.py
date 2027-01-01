@@ -468,7 +468,11 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("tpm2-linux:", workflow)
         self.assertIn("libtss2-dev", workflow)
         self.assertIn("tpm2_nvdefine", workflow)
-        self.assertIn("cargo test -p sirm-mls-client --features tpm2-tss-linux --test tpm2_linux", workflow)
+        workflow_commands = " ".join(workflow.replace("\\\n", " ").split())
+        self.assertIn(
+            "cargo test -p sirm-mls-client --features tpm2-tss-linux --test tpm2_linux",
+            workflow_commands,
+        )
         for source_path in (
             "crates/sirm-mls-client/src/anchor.rs",
             "crates/sirm-mls-client/src/anchor/tpm2_linux.rs",
