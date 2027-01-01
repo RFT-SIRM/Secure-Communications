@@ -707,6 +707,10 @@ fn idempotent_mls_operations_persist_results_and_acknowledgement_order() {
     // The local application acknowledgement clears plaintext. A retry can only
     // resume the recorded relay acknowledgement and cannot redeliver the result.
     let inbound_id = delivery.operation_id();
+    assert!(
+        bob.mark_inbound_relay_delivery_acknowledged(inbound_id).is_err(),
+        "relay acknowledgement must not precede durable application acknowledgement"
+    );
     bob.mark_inbound_application_result_handled(inbound_id)
         .expect("persist application acknowledgement");
     assert_eq!(
