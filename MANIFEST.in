@@ -10,3 +10,7 @@ include .github/workflows/mls-client.yml
 recursive-include crates *.toml *.rs
 recursive-include docs *.md *.svg
 recursive-include tests *.py
+include .github/workflows/identity-lifecycle-formal.yml
+include formal/identity-lifecycle/lean-toolchain
+recursive-include formal *.lean *.toml
+include formal/identity-lifecycle/lake-manifest.json

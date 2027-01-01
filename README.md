@@ -93,8 +93,8 @@ The current implementation status and excluded guarantees are recorded in [Threa
 
 Next gates:
 
-1. Complete the authenticated identity and device-enrolment model, including out-of-band contact verification.
-2. Build an integrity-protected persistent client store with key-deletion, backup, and recovery semantics.
+1. Review and approve the authenticated identity and device-enrolment model, including out-of-band contact verification. An initial abstract Lean 4 model now covers versioned enrolment/revocation transitions and trust states; it deliberately does not choose cryptographic authorization or a key hierarchy ([formal model](docs/IDENTITY_LIFECYCLE_FORMAL_MODEL.md)).
+2. Complete the persistent-client lifecycle: key rotation, backup/restore, anti-rollback, and reviewed key-deletion semantics.
 3. Integrate the client protocol with a Delivery Service for KeyPackages, Welcome, Commit, and application envelopes.
 4. Complete proposal/commit policy, membership change, multi-device, expiry, replay, and offline synchronization flows.
 5. Finalize the one-to-one protocol decision separately; the two-member MLS experiment does not decide the Signal/PQXDH evaluation.

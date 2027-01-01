@@ -1,0 +1,47 @@
+name: Identity lifecycle formal model
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "formal/identity-lifecycle/**"
+      - "docs/IDENTITY_LIFECYCLE_FORMAL_MODEL.md"
+      - "docs/IDENTITY_AND_DEVICE_ENROLLMENT.md"
+      - "docs/VERIFICATION_STRATEGY.md"
+      - ".github/workflows/identity-lifecycle-formal.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "formal/identity-lifecycle/**"
+      - "docs/IDENTITY_LIFECYCLE_FORMAL_MODEL.md"
+      - "docs/IDENTITY_AND_DEVICE_ENROLLMENT.md"
+      - "docs/VERIFICATION_STRATEGY.md"
+      - ".github/workflows/identity-lifecycle-formal.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: identity-lifecycle-formal-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lean 4 identity lifecycle proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and check the formal model
+        uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1
+        with:
+          lake-package-directory: formal/identity-lifecycle
+          lake-check: "paranoid"
+          axiom-audit: true

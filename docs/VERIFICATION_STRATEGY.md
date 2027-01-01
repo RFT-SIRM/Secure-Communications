@@ -2,7 +2,7 @@
 
 ## Status
 
-The end-to-end protocol verification strategy remains prospective; no protocol state model or implementation-refinement proof has been added. The relay has finite unit and HTTP regression tests, and the untagged main branch contains an experimental two-member MLS client with application-level regression tests. Neither test suite is a formal proof, protocol conformance suite, or independent security review.
+The end-to-end protocol verification strategy remains prospective; an initial abstract identity/device lifecycle state model is now machine-checked, but no implementation-refinement proof has been added. The relay has finite unit and HTTP regression tests, and the untagged main branch contains an experimental two-member MLS client with application-level regression tests. Neither runtime test suite is a formal proof, protocol conformance suite, or independent security review.
 
 ## 1. What formal verification can establish
 
@@ -23,6 +23,14 @@ A proof is valid only for the definitions and assumptions actually represented i
 Lean 4 is a candidate for machine-checking the protocol state model, invariants, and selected refinement lemmas. The model must identify assumptions, imported axioms, and trusted components. A proof about an abstract state machine does not automatically prove that application code, network framing, parsers, cryptographic libraries, or deployed binaries implement that machine.
 
 Implementation refinement requires a separate correspondence argument and appropriate testing or verification of each boundary.
+
+### Initial identity lifecycle model
+
+The initial model at [formal/identity-lifecycle/IdentityLifecycle.lean](../formal/identity-lifecycle/IdentityLifecycle.lean) defines successful enrollment and revocation transitions over an abstract account state. Lean checks membership-version increments, expiry and nonce guards, consumed-nonce recording, active/revoked separation, and the absorbing revocation trust state.
+
+The authorization proposition is indexed by the exact prior account state and request. This keeps account-root, delegated-device, and quorum policy unresolved instead of silently choosing one. The model assumes that a future verifier supplies a valid authorization result; it does not prove signature validity or implement that verifier. Device identifiers and nonces are abstract values, not a wire representation or a claim about nonce entropy.
+
+CI runs Lean 4.37.1 paranoid checks and an axiom audit. The full scope and non-claims are recorded in [Identity Lifecycle Formal Model](IDENTITY_LIFECYCLE_FORMAL_MODEL.md). These proofs do not establish that Rust or Python runtime code refines the model.
 
 ## 3. ARITHION
 

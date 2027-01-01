@@ -4,6 +4,8 @@ All notable project changes are recorded here. Dates use ISO 8601.
 
 ## [Unreleased]
 
+- Added an abstract Lean 4 identity/device lifecycle model with checked enrollment and revocation transitions, membership-version and nonce replay guards, trust-state rules, and explicit authorization boundaries; no cryptographic protocol was selected or implemented.
+
 - Added a non-approved identity and device enrollment design record covering contact verification, device authorization and revocation, transparency, recovery, adversarial tests, and decisions required before implementation.
 - Canonicalized the persistent profile directory once before lock, keyring, and database access. This keeps SQLite `SQLITE_OPEN_NOFOLLOW` enabled while supporting parent-path aliases such as macOS `/var` to `/private/var`; added a Unix regression test for symlinked parent paths.
 - Extended the relay-backed MLS example to use separate SQLCipher-persistent profiles, reopen both clients after Welcome delivery, and complete bidirectional application-message delivery after restart.

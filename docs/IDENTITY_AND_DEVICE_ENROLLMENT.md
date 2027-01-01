@@ -10,6 +10,8 @@ The design must use reviewed standards and interoperable implementations. It mus
 
 The current `MlsCredentialPin` is a caller-supplied pair of BasicCredential identity bytes and an Ed25519 public key. It is an input to peer validation, not an Authentication Service, proof of account ownership, proof of civil identity, or device-enrollment credential.
 
+An initial abstract state model for enrollment, revocation, request freshness, replay prevention, and trust-state transitions is machine-checked in [Identity Lifecycle Formal Model](IDENTITY_LIFECYCLE_FORMAL_MODEL.md). The model deliberately leaves the authorization policy abstract and does not approve cryptographic or runtime implementation.
+
 ## 1. Security objectives
 
 The identity and device layer must provide:
