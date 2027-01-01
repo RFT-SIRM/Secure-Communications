@@ -219,7 +219,7 @@ impl NvCounterTransport for LinuxTpm2NvCounter {
             .map_err(|error| format!("TPM2_NV_Read for index 0x{:08x}: {error}", self.nv_index))?;
 
         let bytes: [u8; COUNTER_BYTES] = buffer
-            .as_bytes()
+            .as_slice()
             .try_into()
             .map_err(|_| "TPM NV counter read did not return exactly eight bytes".to_owned())?;
 
