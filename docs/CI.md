@@ -9,7 +9,8 @@ CI validates the repository baseline, experimental relay, and untagged client-si
 Workflow: [Repository CI](../.github/workflows/ci.yml)  
 Security analysis: [CodeQL](../.github/workflows/codeql.yml)  
 Release distributions: [Release assets](../.github/workflows/release-assets.yml)  
-Experimental MLS client: [MLS client prototype](../.github/workflows/mls-client.yml)
+Experimental MLS client: [MLS client prototype](../.github/workflows/mls-client.yml)  
+Identity lifecycle proofs: [Lean 4 formal model](../.github/workflows/identity-lifecycle-formal.yml)
 
 Triggers:
 - pushes to main;
@@ -57,10 +58,14 @@ A passing unit/build run or a clean CodeQL result does not establish:
 - an independent security audit or complete coverage of all vulnerability classes;
 - safe public deployment or production readiness.
 
-The relay is a single-node transport prototype. The MLS client has an experimental HTTP adapter and a CI-verified two-way exchange through this repository's relay, plus an encrypted persistent SQLite profile with restart/replay regression coverage. Its profile key is environment-injected rather than OS-backed, its local database remains trusted, and it has no backup/recovery workflow. Authenticated device provisioning, complete membership control, independent interoperability, and security review remain outstanding.
+The relay is a single-node transport prototype. The MLS client has an experimental HTTP adapter and a CI-verified two-way exchange through this repository's relay, plus an encrypted persistent SQLite profile with restart/replay regression coverage. The default profile-opening API provisions its key through the native OS credential store; CI lifecycle tests use an in-process fake credential store and do not test a developer's host keyring. The OS store is not necessarily hardware-backed, SQLCipher does not detect rollback to an older valid snapshot, and backup/recovery/key rotation remain unimplemented. Authenticated device provisioning, complete membership control, independent interoperability, and security review remain outstanding.
 
 ## Release rule
 
 The published `v0.2.0` release is identified by tag `acbfe124f9e928cb637ddb36f3783d1252609a2a` and archived under [Zenodo version DOI 10.5281/zenodo.25837363](https://doi.org/10.5281/zenodo.25837363). Its CI run passed all seven configurations: Ubuntu/Python 3.11–3.15, Windows/Python 3.15, and macOS 26 Intel/Python 3.15. The published release-asset workflow also passed its test, build, archive-validation, and upload steps. Later maintenance on `main` does not alter the tagged or archived release snapshot.
 
 For future releases, the exact commit proposed for a GitHub Release must have a successful full CI run and a completed CodeQL analysis. A successful CodeQL workflow run is not, by itself, evidence that the open-alert inventory is empty; high and critical findings must be reviewed and resolved or explicitly dispositioned before release.
+
+## Identity lifecycle formal model
+
+The workflow at [identity-lifecycle-formal.yml](../.github/workflows/identity-lifecycle-formal.yml) checks the abstract device-enrollment/revocation model with the Lean 4.37.1 toolchain, paranoid Lake checkers, and an axiom audit. It verifies only the formal declarations and proofs in that model. It does not validate a cryptographic authorization policy, runtime refinement, or the end-to-end protocol.
