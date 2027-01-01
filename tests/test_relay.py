@@ -141,10 +141,20 @@ class RelayStoreTests(unittest.TestCase):
         messages = self.store.list_messages(self.mailbox.mailbox_id, self.mailbox.reader_token)
         self.assertEqual([m.envelope for m in messages], [body])
         self.assertTrue(self.store.acknowledge(self.mailbox.mailbox_id, self.mailbox.reader_token, 1))
+        self.assertTrue(
+            self.store.acknowledge(self.mailbox.mailbox_id, self.mailbox.reader_token, 1),
+            "repeating an acknowledgement for a retained tombstone must succeed",
+        )
         self.assertEqual(self.store.list_messages(self.mailbox.mailbox_id, self.mailbox.reader_token), [])
         self.assertTrue(self.store.enqueue(self.mailbox.mailbox_id, self.mailbox.writer_token, key, body).duplicate)
         with self.assertRaises(IdempotencyConflict):
             self.store.enqueue(self.mailbox.mailbox_id, self.mailbox.writer_token, key, b"different")
+
+        self.clock.value += self.limits.message_ttl_seconds + 1
+        self.assertFalse(
+            self.store.acknowledge(self.mailbox.mailbox_id, self.mailbox.reader_token, 1),
+            "after the relay TTL expires and its tombstone is pruned, the message is no longer present",
+        )
 
     def test_acknowledgement_tombstones_remain_quota_bounded(self):
         for i in range(3):
@@ -280,6 +290,17 @@ class RelayHTTPTests(unittest.TestCase):
         )
         self.assertEqual(status, 204)
         self.assertNotIn("Content-Length", headers)
+
+        repeated_status, _, _ = self.request(
+            path + "/1",
+            method="DELETE",
+            headers={"Authorization": f"Bearer {box['reader_token']}"},
+        )
+        self.assertEqual(
+            repeated_status,
+            204,
+            "repeating DELETE for an acknowledged relay tombstone must remain successful",
+        )
 
     def test_slow_request_body_has_an_absolute_deadline(self):
         box = self.create_mailbox()

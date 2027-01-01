@@ -13,10 +13,14 @@ use openmls_traits::OpenMlsProvider as OpenMlsProviderTrait;
 use rusqlite::Connection;
 
 pub mod anchor;
+mod operation_store;
+pub mod operations;
 pub mod relay;
 pub mod storage;
+pub use operations::{OperationId, OperationOutcome, RelayDeliveryId};
 pub use storage::{SqliteJsonCodec, SqliteMlsProvider};
 
+use crate::operation_store::OperationKind;
 use crate::storage::{
     advance_profile_generation, load_client_metadata, store_client_metadata, ClientMetadata,
     PROFILE_METADATA_SCHEMA,
@@ -684,6 +688,388 @@ where
             state_generation,
         };
         store_client_metadata(connection, &metadata)
+    }
+}
+
+/// Durable idempotent application-message operations for SQLCipher profiles.
+///
+/// MLS state, the operation request commitment, and the exact result are
+/// committed in one SQLite transaction. These APIs are intentionally limited
+/// to the persistent client; the in-memory test client has no durable ledger.
+impl MlsClient<SqliteMlsProvider> {
+    /// Encrypt and persist one outbound application message under a caller-supplied
+    /// cryptographically random operation ID.
+    ///
+    /// Repeating the same ID with the same plaintext returns the exact stored
+    /// ciphertext and does not invoke OpenMLS or advance local state generation.
+    /// Reusing the ID for another request is an error. Submit the returned
+    /// ciphertext using `operation_id.to_hex()` as the relay idempotency key.
+    pub fn create_application_message_idempotent(
+        &mut self,
+        operation_id: OperationId,
+        plaintext: &[u8],
+    ) -> Result<OperationOutcome<Vec<u8>>> {
+        if plaintext.len() > MAX_APPLICATION_MESSAGE_BYTES {
+            return Err(MlsClientError::new(format!(
+                "application message exceeds {MAX_APPLICATION_MESSAGE_BYTES} bytes"
+            )));
+        }
+        let group_id = self.current_group_id_bytes()?;
+        let commitment = operation_store::request_commitment(
+            &self.identity,
+            &group_id,
+            OperationKind::OutboundApplicationMessage,
+            None,
+            plaintext,
+        );
+
+        self.with_idempotent_group_operation(
+            operation_id,
+            OperationKind::OutboundApplicationMessage,
+            commitment,
+            None,
+            |group, provider, signer| {
+                let message = group
+                    .create_message(provider, signer, plaintext)
+                    .map_err(MlsClientError::new)?;
+                let bytes = message.to_bytes().map_err(MlsClientError::new)?;
+                validate_wire_size(&bytes)?;
+                Ok(bytes)
+            },
+        )
+    }
+
+    /// Authenticate and durably retain one inbound application result under a
+    /// caller-supplied stable 128-bit operation ID.
+    ///
+    /// This form is for non-relay callers. Relay-driven callers should use
+    /// `process_relay_delivery_idempotent` so mailbox ID and sequence are
+    /// recorded and can be recovered for acknowledgement after restart.
+    pub fn process_application_message_idempotent(
+        &mut self,
+        operation_id: OperationId,
+        bytes: &[u8],
+    ) -> Result<OperationOutcome<Vec<u8>>> {
+        self.process_inbound_operation(operation_id, None, bytes)
+    }
+
+    /// Process one inbound relay envelope using its stable mailbox/sequence pair.
+    ///
+    /// The operation ID is derived from the domain-separated hash of that pair.
+    /// If the same delivery is retried, the stored plaintext is returned without
+    /// consuming the MLS ratchet again. After application acknowledgement, the
+    /// result is never redelivered; the outcome instead supplies the persisted
+    /// delivery identity needed to resume relay acknowledgement.
+    pub fn process_relay_delivery_idempotent(
+        &mut self,
+        delivery: RelayDeliveryId,
+        bytes: &[u8],
+    ) -> Result<OperationOutcome<Vec<u8>>> {
+        let operation_id = delivery.operation_id();
+        self.process_inbound_operation(operation_id, Some(delivery), bytes)
+    }
+
+    /// Record that the consuming application has durably handled an inbound
+    /// plaintext result. This clears the stored plaintext from the ledger.
+    ///
+    /// For relay deliveries, the relay acknowledgement remains a separate step.
+    /// For direct inbound operations without a relay identity, this completes
+    /// the operation tombstone immediately.
+    pub fn mark_inbound_application_result_handled(&self, operation_id: OperationId) -> Result<()> {
+        self.with_operation_ledger_transaction(|connection| {
+            operation_store::mark_inbound_application_result_handled(connection, operation_id)
+        })
+    }
+
+    /// Record successful relay acknowledgement after the relay accepted the
+    /// stored mailbox/sequence pair. The call is idempotent.
+    pub fn mark_inbound_relay_delivery_acknowledged(
+        &self,
+        operation_id: OperationId,
+    ) -> Result<()> {
+        self.with_operation_ledger_transaction(|connection| {
+            operation_store::mark_inbound_relay_delivery_acknowledged(connection, operation_id)
+        })
+    }
+
+    /// Record the relay's accepted receipt for a previously persisted outbound
+    /// ciphertext. Pass the sequence returned by `RelayClient::send_envelope`
+    /// when using this operation's `to_hex()` value as the idempotency key.
+    /// Repeating the same receipt is safe; a different receipt is a conflict.
+    pub fn mark_outbound_relay_delivery_accepted(
+        &self,
+        operation_id: OperationId,
+        relay_sequence: u64,
+    ) -> Result<()> {
+        self.with_operation_ledger_transaction(|connection| {
+            operation_store::mark_outbound_delivery_accepted(
+                connection,
+                operation_id,
+                relay_sequence,
+            )
+        })
+    }
+
+    /// Recover a pending outbound ciphertext by operation ID without retaining
+    /// or resupplying the original plaintext.
+    ///
+    /// The caller must submit the returned exact bytes using the operation
+    /// identifier's lowercase hexadecimal form as the relay idempotency key.
+    pub fn recover_outbound_application_message(
+        &self,
+        operation_id: OperationId,
+    ) -> Result<OperationOutcome<Vec<u8>>> {
+        self.with_operation_ledger_transaction(|connection| {
+            let record = operation_store::get(connection, operation_id)?.ok_or_else(|| {
+                MlsClientError::new("outbound MLS operation is not in the ledger")
+            })?;
+            self.validate_operation_generation(&record)?;
+            if record.kind != OperationKind::OutboundApplicationMessage {
+                return Err(MlsClientError::new(
+                    "operation is not an outbound MLS message",
+                ));
+            }
+            if record.completed {
+                return Ok(OperationOutcome::AlreadyCompleted);
+            }
+            let ciphertext = record.result.ok_or_else(|| {
+                MlsClientError::new("pending outbound operation has no recoverable ciphertext")
+            })?;
+            Ok(OperationOutcome::Pending(ciphertext))
+        })
+    }
+
+    /// Recover an inbound operation by ID without needing the relay item to
+    /// remain in the mailbox. Once the application has acknowledged plaintext,
+    /// this returns only the persisted relay acknowledgement identity.
+    pub fn recover_inbound_application_operation(
+        &self,
+        operation_id: OperationId,
+    ) -> Result<OperationOutcome<Vec<u8>>> {
+        self.with_operation_ledger_transaction(|connection| {
+            let record = operation_store::get(connection, operation_id)?
+                .ok_or_else(|| MlsClientError::new("inbound MLS operation is not in the ledger"))?;
+            self.validate_operation_generation(&record)?;
+            if record.kind != OperationKind::InboundApplicationMessage {
+                return Err(MlsClientError::new(
+                    "operation is not an inbound MLS message",
+                ));
+            }
+            if record.completed {
+                return Ok(OperationOutcome::AlreadyCompleted);
+            }
+            if record.application_acknowledged {
+                let delivery = record.relay_delivery.ok_or_else(|| {
+                    MlsClientError::new("incomplete inbound acknowledgement has no relay identity")
+                })?;
+                return Ok(OperationOutcome::ResumeInboundRelayAcknowledgement { delivery });
+            }
+            let plaintext = record.result.ok_or_else(|| {
+                MlsClientError::new("pending inbound operation has no recoverable plaintext")
+            })?;
+            Ok(OperationOutcome::Pending(plaintext))
+        })
+    }
+
+    fn process_inbound_operation(
+        &mut self,
+        operation_id: OperationId,
+        delivery: Option<RelayDeliveryId>,
+        bytes: &[u8],
+    ) -> Result<OperationOutcome<Vec<u8>>> {
+        validate_wire_size(bytes)?;
+        let group_id = self.current_group_id_bytes()?;
+        let commitment = operation_store::request_commitment(
+            &self.identity,
+            &group_id,
+            OperationKind::InboundApplicationMessage,
+            delivery.as_ref(),
+            bytes,
+        );
+
+        self.with_idempotent_group_operation(
+            operation_id,
+            OperationKind::InboundApplicationMessage,
+            commitment,
+            delivery,
+            |group, provider, _signer| {
+                let message =
+                    MlsMessageIn::tls_deserialize_exact(bytes).map_err(MlsClientError::new)?;
+                let protocol_message = message
+                    .try_into_protocol_message()
+                    .map_err(MlsClientError::new)?;
+                if !matches!(&protocol_message, ProtocolMessage::PrivateMessage(_))
+                    || protocol_message.content_type() != ContentType::Application
+                {
+                    return Err(MlsClientError::new(
+                        "only private MLS application messages are accepted",
+                    ));
+                }
+                let processed = group
+                    .process_message(provider, protocol_message)
+                    .map_err(MlsClientError::new)?;
+                match processed.into_content() {
+                    ProcessedMessageContent::ApplicationMessage(message) => {
+                        let plaintext = message.into_bytes();
+                        if plaintext.len() > MAX_APPLICATION_MESSAGE_BYTES {
+                            return Err(MlsClientError::new(format!(
+                                "incoming application message exceeds {MAX_APPLICATION_MESSAGE_BYTES} bytes"
+                            )));
+                        }
+                        Ok(plaintext)
+                    }
+                    _ => Err(MlsClientError::new(
+                        "received MLS control content; private application messages only",
+                    )),
+                }
+            },
+        )
+    }
+
+    fn current_group_id_bytes(&self) -> Result<Vec<u8>> {
+        self.group
+            .as_ref()
+            .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?
+            .group_id()
+            .tls_serialize_detached()
+            .map_err(MlsClientError::new)
+    }
+
+    fn validate_operation_generation(
+        &self,
+        record: &operation_store::StoredOperation,
+    ) -> Result<()> {
+        let current_generation = self.provider.state_generation()?;
+        if record.generation > current_generation {
+            return Err(MlsClientError::new(
+                "MLS operation ledger generation is ahead of the profile generation",
+            ));
+        }
+        Ok(())
+    }
+
+    fn with_operation_ledger_transaction<T>(
+        &self,
+        operation: impl FnOnce(&Connection) -> Result<T>,
+    ) -> Result<T> {
+        let connection = self
+            .transaction_connection
+            .as_ref()
+            .ok_or_else(|| MlsClientError::new("persistent MLS operation ledger is unavailable"))?;
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(MlsClientError::new)?;
+        let result = operation(connection.as_ref())?;
+        transaction.commit().map_err(MlsClientError::new)?;
+        Ok(result)
+    }
+
+    fn with_idempotent_group_operation(
+        &mut self,
+        operation_id: OperationId,
+        kind: OperationKind,
+        request_commitment: [u8; 32],
+        delivery: Option<RelayDeliveryId>,
+        operation: impl FnOnce(&mut MlsGroup, &SqliteMlsProvider, &SignatureKeyPair) -> Result<Vec<u8>>,
+    ) -> Result<OperationOutcome<Vec<u8>>> {
+        let group_id = self
+            .group
+            .as_ref()
+            .map(|group| group.group_id().clone())
+            .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?;
+        let connection = self
+            .transaction_connection
+            .clone()
+            .ok_or_else(|| MlsClientError::new("persistent MLS operation ledger is unavailable"))?;
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(MlsClientError::new)?;
+
+        if let Some(record) = operation_store::get(connection.as_ref(), operation_id)? {
+            self.validate_operation_generation(&record)?;
+            if record.kind != kind || record.request_commitment != request_commitment {
+                return Err(MlsClientError::new(
+                    "MLS operation ID was reused with a different kind or request",
+                ));
+            }
+            if record.relay_delivery != delivery {
+                return Err(MlsClientError::new(
+                    "MLS operation ID was reused with a different relay delivery identity",
+                ));
+            }
+
+            let outcome = if record.completed {
+                OperationOutcome::AlreadyCompleted
+            } else if kind == OperationKind::InboundApplicationMessage
+                && record.application_acknowledged
+            {
+                let delivery = record.relay_delivery.ok_or_else(|| {
+                    MlsClientError::new(
+                        "direct inbound operation has an invalid incomplete acknowledgement state",
+                    )
+                })?;
+                OperationOutcome::ResumeInboundRelayAcknowledgement { delivery }
+            } else {
+                OperationOutcome::Pending(record.result.ok_or_else(|| {
+                    MlsClientError::new("pending MLS operation has no recoverable result")
+                })?)
+            };
+            transaction.commit().map_err(MlsClientError::new)?;
+            return Ok(outcome);
+        }
+
+        let mut group = self
+            .group
+            .take()
+            .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?;
+        let operation_result = operation(&mut group, &self.provider, &self.signature_keys)
+            .and_then(|result| {
+                let generation = advance_profile_generation(connection.as_ref())?;
+                operation_store::insert(
+                    connection.as_ref(),
+                    operation_id,
+                    kind,
+                    request_commitment,
+                    &result,
+                    generation,
+                    delivery,
+                )?;
+                Ok(result)
+            });
+
+        match operation_result {
+            Ok(result) => match transaction.commit() {
+                Ok(()) => {
+                    self.group = Some(group);
+                    Ok(OperationOutcome::Pending(result))
+                }
+                Err(commit_error) => {
+                    let commit_error = MlsClientError::new(commit_error);
+                    self.restore_group(&group_id).map_err(|restore_error| {
+                        MlsClientError::new(format!(
+                            "{commit_error}; persisted MLS group could not be reloaded: {restore_error}"
+                        ))
+                    })?;
+                    Err(commit_error)
+                }
+            },
+            Err(operation_error) => {
+                let rollback_result = transaction.rollback();
+                let restore_result = self.restore_group(&group_id);
+                match (rollback_result, restore_result) {
+                    (Ok(()), Ok(())) => Err(operation_error),
+                    (Err(rollback_error), Ok(())) => Err(MlsClientError::new(format!(
+                        "{operation_error}; MLS operation rollback failed: {rollback_error}"
+                    ))),
+                    (Ok(()), Err(restore_error)) => Err(MlsClientError::new(format!(
+                        "{operation_error}; persisted MLS group could not be reloaded: {restore_error}"
+                    ))),
+                    (Err(rollback_error), Err(restore_error)) => Err(MlsClientError::new(format!(
+                        "{operation_error}; MLS operation rollback failed: {rollback_error}; persisted group reload failed: {restore_error}"
+                    ))),
+                }
+            }
+        }
     }
 }
 

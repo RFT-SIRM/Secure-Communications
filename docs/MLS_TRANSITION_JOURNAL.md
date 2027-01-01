@@ -2,9 +2,11 @@
 
 ## Status
 
-**Formal protocol model only; runtime implementation is not approved or connected.** This document specifies the transaction boundary that must exist before a monotonic anchor can safely protect persistent MLS state. The Lean model is [MlsTransitionLifecycle.lean](../formal/identity-lifecycle/MlsTransitionLifecycle.lean).
+**Formal protocol model plus an initial persistent application-message idempotency implementation.** This document specifies the transaction boundary that must exist before a monotonic anchor can safely protect persistent MLS state. The Lean model is [MlsTransitionLifecycle.lean](../formal/identity-lifecycle/MlsTransitionLifecycle.lean).
 
-The current `PersistentMlsClient` still commits operations through its SQLite transaction helper and returns from the operation without an independent TPM or witness checkpoint. The experimental Linux TPM transport is not called by the client. This record must not be interpreted as evidence that the current client detects rollback.
+The persistent client now has opt-in idempotent outbound and inbound application-message APIs. Its SQLCipher operation ledger stores the request commitment, exact pending result, and local generation in the same SQLite transaction as the OpenMLS ratchet update. Inbound application acknowledgement and relay acknowledgement are separate durable updates; outbound relay acceptance retires the stored ciphertext while retaining a tombstone. Relay DELETE acknowledgement is idempotent while its message tombstone remains within the configured TTL.
+
+This is an initial runtime increment, not a complete implementation of the formal journal. The legacy convenience methods remain available and do not provide caller-supplied operation idempotency. The local ledger and MLS state share the same database and can be rolled back together; the implementation does not detect restoration of an older valid SQLCipher snapshot. The experimental Linux TPM transport is not called by the client.
 
 ## Security objective
 
@@ -48,7 +50,7 @@ The relay currently retains its own idempotency record only for its configured m
 
 ### Formal and implementation boundary
 
-The Lean transition model now represents completed-operation tombstones, pending-retry classification, idempotency conflicts, application acknowledgement for inbound plaintext, and outbound relay-delivery receipts. This remains an abstract model: it does not prove that the Rust runtime, SQLite durability, or relay integration refines these transitions.
+The Lean transition model represents completed-operation tombstones, pending-retry classification, idempotency conflicts, application acknowledgement for inbound plaintext, outbound relay-delivery receipts, and uniqueness of completed operation IDs. The initial Rust implementation now covers the persistent outbound and inbound application-message path, including a durable SQLCipher ledger and retry-safe relay acknowledgement. The model still does not prove that the Rust runtime, SQLite durability, or relay integration refines every transition.
 
 The first runtime increment should cover outbound and inbound application messages only. KeyPackage creation/consumption, Welcome acceptance, Commit/proposal application, and credential/profile-key changes remain separate operation classes and must receive equivalent idempotent recovery semantics before strict per-transition anchoring is enabled. The SQLCipher-backed operation ledger alone does not detect restoration of an older valid profile snapshot and must not be described as anti-rollback protection.
 
@@ -111,4 +113,4 @@ This is an abstract protocol model, not a Rust implementation-refinement proof. 
 
 The Linux `swtpm` test validates the command path and adapter logic only. It does not establish physical TPM behavior, NV endurance, firmware behavior, vTPM isolation, target hardware latency, or production performance.
 
-Before runtime integration, the project still needs: an independently authenticated anchor provider on each supported platform; a durable and bounded journal format; staged SQLite/MLS state and atomic publication rules; a cross-process profile-writer lease that survives recovery; an exact policy for handling an anchor outcome that is unknown or unexpected; tests for crash injection at every boundary; and a reviewed refinement argument connecting the Rust implementation to this model. Until then, strict anti-rollback claims remain unsupported.
+The remaining gates before strict per-transition anchoring are: an independently authenticated anchor provider on each supported platform; staged SQLite/MLS state and atomic publication rules; a cross-process profile-writer lease that survives recovery; an exact policy for handling an anchor outcome that is unknown or unexpected; crash-injection tests at every anchor/publication boundary; idempotent semantics for all other state-changing MLS operations (KeyPackage creation/consumption, Welcome acceptance, Commit/proposal application, and credential/profile-key changes); and a reviewed refinement argument connecting the Rust implementation to this model. The current operation ledger is unbounded and has no compaction protocol. Until these gates are closed, strict anti-rollback claims remain unsupported.
