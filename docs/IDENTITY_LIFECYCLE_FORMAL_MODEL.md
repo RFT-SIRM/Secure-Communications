@@ -66,3 +66,6 @@ The transition relation separates durable preparation, external anchor advanceme
 The model's result-release and relay-acknowledgement transitions require publication at the anchored generation. Completing an inbound operation requires that the relay acknowledgement condition is satisfied. A profile returns to Ready only after the operation is fully reconciled.
 
 This model does not implement a journal, staged database, hardware provider, cross-process lease, SQLCipher transaction, relay acknowledgement, or result-release mechanism. Its durability predicates and commitments are abstract assumptions. It is not a proof that the existing Rust client refines the model. The protocol and implementation gates are documented in [Per-Transition MLS Anchor Journal](MLS_TRANSITION_JOURNAL.md).
+
+
+The transition model also makes the exclusive per-profile writer lease an explicit precondition for every transaction step and proves that a step preserves the lease. This represents an assumption supplied by the caller; it does not prove the correctness of the operating-system lock or provide a lease implementation.
