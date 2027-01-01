@@ -725,7 +725,7 @@ theorem recovery_required_is_not_usable
   rw [isRecoveryRequired] at isReady
   cases isReady
 
-theorem inbound_completion_requires_application_and_relay_ack
+theorem inbound_completion_requires_relay_ack
     (state next : ProfileState)
     (step : TransitionStep state next)
     (stateWasPublished : state.phase = .published)
