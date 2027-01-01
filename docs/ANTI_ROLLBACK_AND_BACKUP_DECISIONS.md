@@ -45,7 +45,7 @@ The anchor must advance for every durable MLS transition that consumes or advanc
 - MLS Commit/proposal application and membership/epoch changes;
 - credential, signing-key, or profile-key lifecycle changes.
 
-The concrete transaction/journal protocol must stage recoverable state before advancing the anchor. A crash after anchor advancement must resume that exact staged transition or enter RecoveryRequired; it must not reopen an older database as current. The existing rotation model provides the shape of this boundary but does not yet model every message/MLS state transaction.
+The concrete transaction/journal protocol must stage recoverable state before advancing the anchor. A crash after anchor advancement must resume that exact staged transition or enter RecoveryRequired; it must not reopen an older database as current. The [Per-Transition MLS Anchor Journal](MLS_TRANSITION_JOURNAL.md) and [MlsTransitionLifecycle.lean](../formal/identity-lifecycle/MlsTransitionLifecycle.lean) now specify this sequence abstractly for the listed operation classes. They do not establish that the current Rust runtime implements or refines the model.
 
 **Operational caveat:** strict per-transition anti-rollback is not yet demonstrated to be practical with TPM NV counters. NV capacity, write rate limits, write recovery timing, storage endurance, command latency, and uncertain command outcomes must be benchmarked on actual TPM hardware and vTPM implementations. A remote witness introduces network availability, privacy, latency, and service-trust trade-offs. Do not select either backend for production until those tests are complete.
 
