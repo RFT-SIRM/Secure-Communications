@@ -823,6 +823,7 @@ impl MlsClient<SqliteMlsProvider> {
             let record = operation_store::get(connection, operation_id)?.ok_or_else(|| {
                 MlsClientError::new("outbound MLS operation is not in the ledger")
             })?;
+            self.validate_operation_generation(&record)?;
             if record.kind != OperationKind::OutboundApplicationMessage {
                 return Err(MlsClientError::new(
                     "operation is not an outbound MLS message",
@@ -848,6 +849,7 @@ impl MlsClient<SqliteMlsProvider> {
         self.with_operation_ledger_transaction(|connection| {
             let record = operation_store::get(connection, operation_id)?
                 .ok_or_else(|| MlsClientError::new("inbound MLS operation is not in the ledger"))?;
+            self.validate_operation_generation(&record)?;
             if record.kind != OperationKind::InboundApplicationMessage {
                 return Err(MlsClientError::new(
                     "operation is not an inbound MLS message",
@@ -933,6 +935,19 @@ impl MlsClient<SqliteMlsProvider> {
             .map_err(MlsClientError::new)
     }
 
+    fn validate_operation_generation(
+        &self,
+        record: &operation_store::StoredOperation,
+    ) -> Result<()> {
+        let current_generation = self.provider.state_generation()?;
+        if record.generation > current_generation {
+            return Err(MlsClientError::new(
+                "MLS operation ledger generation is ahead of the profile generation",
+            ));
+        }
+        Ok(())
+    }
+
     fn with_operation_ledger_transaction<T>(
         &self,
         operation: impl FnOnce(&Connection) -> Result<T>,
@@ -971,6 +986,7 @@ impl MlsClient<SqliteMlsProvider> {
             .map_err(MlsClientError::new)?;
 
         if let Some(record) = operation_store::get(connection.as_ref(), operation_id)? {
+            self.validate_operation_generation(&record)?;
             if record.kind != kind || record.request_commitment != request_commitment {
                 return Err(MlsClientError::new(
                     "MLS operation ID was reused with a different kind or request",
