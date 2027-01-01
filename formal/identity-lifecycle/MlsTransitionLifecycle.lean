@@ -218,6 +218,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (kind : OperationKind)
       (operationId requestCommitment stagedStateCommitment resultCommitment : Nat)
       (isReady : state.phase = .ready)
+      (completedLedgerIsDurable : state.completedLedgerDurable = true)
       (identifierIsNew :
         retryDisposition state operationId kind requestCommitment = .executeNew)
       (anchorIsAvailable : state.anchorAvailable = true)
@@ -457,8 +458,11 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (databaseMatchesBase : state.databaseGeneration = entry.fromGeneration)
       (anchorUnchanged : state.anchorGeneration = entry.fromGeneration)
       (nextIsExact : entry.toGeneration = entry.fromGeneration + 1)
+      (completedLedgerIsDurable : state.completedLedgerDurable = true)
       (resultNotReleased : state.resultReleased = false)
+      (applicationNotAcknowledged : state.applicationAcknowledged = false)
       (relayNotAcknowledged : state.relayAcknowledged = false)
+      (outboundDeliveryNotAcknowledged : state.relayDeliveryAcknowledged = false)
       : TransitionStep state
           { state with
             phase := .ready
@@ -500,8 +504,11 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (observedGeneration : Nat)
       (observedUnchanged : observedGeneration = entry.fromGeneration)
       (nextIsExact : entry.toGeneration = entry.fromGeneration + 1)
+      (completedLedgerIsDurable : state.completedLedgerDurable = true)
       (resultNotReleased : state.resultReleased = false)
+      (applicationNotAcknowledged : state.applicationAcknowledged = false)
       (relayNotAcknowledged : state.relayAcknowledged = false)
+      (outboundDeliveryNotAcknowledged : state.relayDeliveryAcknowledged = false)
       : TransitionStep state
           { state with
             phase := .ready
@@ -747,10 +754,13 @@ theorem matching_published_retry_returns_durable_result
     (entry : TransitionJournal)
     (journalMatches : state.journal = some entry)
     (isPublished : state.phase = .published)
+    (anchorIsAvailable : state.anchorAvailable = true)
+    (databaseMatchesAnchor : state.databaseGeneration = state.anchorGeneration)
     (resultIsDurable : state.resultDurable = true) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .returnPublishedResult := by
-  simp [retryDisposition, journalMatches, isPublished, resultIsDurable]
+  simp [retryDisposition, journalMatches, isPublished, anchorIsAvailable,
+    databaseMatchesAnchor, resultIsDurable]
 
 
 theorem transition_preserves_completed_operation_tombstones
@@ -783,10 +793,11 @@ theorem matching_completed_retry_never_executes_again
     (remaining : List CompletedOperation)
     (noJournal : state.journal = none)
     (isReady : state.phase = .ready)
+    (ledgerIsDurable : state.completedLedgerDurable = true)
     (ledgerStartsWithEntry : state.completedOperations = entry :: remaining) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .alreadyCompleted := by
-  simp [retryDisposition, noJournal, isReady, ledgerStartsWithEntry,
-    findCompletedOperation]
+  simp [retryDisposition, noJournal, isReady, ledgerIsDurable,
+    ledgerStartsWithEntry, findCompletedOperation]
 
 end SecureCommunications.MlsTransitionLifecycle
