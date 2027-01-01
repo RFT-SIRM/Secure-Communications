@@ -12,7 +12,8 @@ class SqlcipherSnapshotPrimitiveTests(unittest.TestCase):
         package = tomllib.loads(
             (ROOT / "crates" / "sirm-mls-client" / "Cargo.toml").read_text(encoding="utf-8")
         )
-        self.assertIn("backup", package["dependencies"]["rusqlite"]["features"])
+        self.assertEqual(package["dependencies"]["rusqlite"]["features"], ["bundled-sqlcipher-vendored-openssl"])
+        self.assertIn("backup", package["dev-dependencies"]["rusqlite"]["features"])
 
         rust_tests = (
             ROOT / "crates" / "sirm-mls-client" / "tests" / "sqlcipher_snapshot.rs"
