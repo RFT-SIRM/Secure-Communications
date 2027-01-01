@@ -784,9 +784,9 @@ theorem matching_published_retry_returns_durable_result
     (outboundDeliveryWasNotAcknowledged : state.relayDeliveryAcknowledged = false) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .returnPublishedResult := by
-  simp [retryDisposition, journalMatches, isPublished, anchorIsAvailable,
-    databaseMatchesAnchor, resultIsDurable, applicationWasNotAcknowledged,
-    outboundDeliveryWasNotAcknowledged]
+  simp [retryDisposition, ledgerIsDurable, ledgerIdsAreUnique, journalMatches,
+    isPublished, anchorIsAvailable, databaseMatchesAnchor, resultIsDurable,
+    applicationWasNotAcknowledged, outboundDeliveryWasNotAcknowledged]
 
 theorem acknowledged_inbound_retry_resumes_without_redelivery
     (state : ProfileState)
@@ -802,9 +802,9 @@ theorem acknowledged_inbound_retry_resumes_without_redelivery
     (applicationWasAcknowledged : state.applicationAcknowledged = true) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .resumePending := by
-  simp [retryDisposition, journalMatches, isInbound, isPublished,
-    anchorIsAvailable, databaseMatchesAnchor, resultIsDurable,
-    applicationWasAcknowledged]
+  simp [retryDisposition, ledgerIsDurable, ledgerIdsAreUnique, journalMatches,
+    isInbound, isPublished, anchorIsAvailable, databaseMatchesAnchor,
+    resultIsDurable, applicationWasAcknowledged]
 
 theorem acknowledged_outbound_retry_resumes_without_redelivery
     (state : ProfileState)
@@ -820,9 +820,9 @@ theorem acknowledged_outbound_retry_resumes_without_redelivery
     (deliveryWasAcknowledged : state.relayDeliveryAcknowledged = true) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .resumePending := by
-  simp [retryDisposition, journalMatches, isOutbound, isPublished,
-    anchorIsAvailable, databaseMatchesAnchor, resultIsDurable,
-    deliveryWasAcknowledged]
+  simp [retryDisposition, ledgerIsDurable, ledgerIdsAreUnique, journalMatches,
+    isOutbound, isPublished, anchorIsAvailable, databaseMatchesAnchor,
+    resultIsDurable, deliveryWasAcknowledged]
 
 
 theorem transition_preserves_completed_operation_tombstones
@@ -872,7 +872,7 @@ theorem matching_completed_retry_never_executes_again
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .alreadyCompleted := by
   simp [retryDisposition, noJournal, isReady, ledgerIsDurable,
-    ledgerStartsWithEntry, findCompletedOperation]
+    ledgerIdsAreUnique, ledgerStartsWithEntry, findCompletedOperation]
 
 theorem nonUniqueCompletedLedger_fails_closed
     (state : ProfileState)
