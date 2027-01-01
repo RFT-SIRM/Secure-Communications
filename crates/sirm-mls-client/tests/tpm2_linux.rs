@@ -3,7 +3,7 @@
 use std::str::FromStr;
 
 use sirm_mls_client::anchor::{
-    tpm2_linux::LinuxTpm2NvCounter, MonotonicCounter, NvCounterTransport,
+    tpm2_linux::LinuxTpm2NvCounter, MonotonicCounter,
 };
 use tss_esapi::{
     handles::{NvIndexHandle, NvIndexTpmHandle, TpmHandle},
@@ -85,7 +85,4 @@ fn linux_tpm2_counter_transport_advances_a_provisioned_swtpm_counter() {
         before + 1
     );
 
-    // Keep the trait import intentional: this integration test exercises the
-    // same interface consumed by the generic failure-resolution state machine.
-    let _transport_contract: &dyn NvCounterTransport = &counter.into_transport();
 }
