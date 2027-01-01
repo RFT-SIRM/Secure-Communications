@@ -4,6 +4,8 @@ All notable project changes are recorded here. Dates use ISO 8601.
 
 ## [Unreleased]
 
+- Added an anti-rollback anchor and backup-format decision record plus an abstract Lean 4 provider contract; TPM and remote-witness backends remain unimplemented, age is only a candidate, and cross-device profile restore remains blocked by device-enrollment authorization.
+
 - Added an unapproved persistent MLS profile lifecycle design and an abstract Lean 4 model for staged key rotation, external-anchor publication, crash recovery, backup eligibility, and stale-snapshot rejection; no runtime storage behavior changed.
 
 - Added an abstract Lean 4 identity/device lifecycle model with checked enrollment and revocation transitions, membership-version and nonce replay guards, trust-state rules, and explicit authorization boundaries; no cryptographic protocol was selected or implemented.
