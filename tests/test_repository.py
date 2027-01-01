@@ -416,6 +416,13 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("does not authenticate that tuple", documentation)
         self.assertIn("does not implement an authentication service", documentation)
 
+    def test_sqlcipher_profile_canonicalizes_directory_before_open(self) -> None:
+        storage = (ROOT / "crates" / "sirm-mls-client" / "src" / "storage.rs").read_text(encoding="utf-8")
+        self.assertIn("fn lock_profile(data_directory: &Path) -> Result<(File, PathBuf)>", storage)
+        self.assertIn("fs::canonicalize(data_directory)", storage)
+        self.assertIn("SQLITE_OPEN_NOFOLLOW", storage)
+        self.assertIn("sqlcipher_profile_canonicalizes_symlinked_parent_directories_before_open", storage)
+
     def test_persistent_mls_profile_open_defaults_to_native_credential_store(self) -> None:
         source = (ROOT / "crates" / "sirm-mls-client" / "src" / "lib.rs").read_text(encoding="utf-8")
         start = source.index("impl PersistentMlsClient {")

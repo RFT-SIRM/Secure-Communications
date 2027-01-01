@@ -4,6 +4,7 @@ All notable project changes are recorded here. Dates use ISO 8601.
 
 ## [Unreleased]
 
+- Canonicalized the persistent profile directory once before lock, keyring, and database access. This keeps SQLite `SQLITE_OPEN_NOFOLLOW` enabled while supporting parent-path aliases such as macOS `/var` to `/private/var`; added a Unix regression test for symlinked parent paths.
 - Extended the relay-backed MLS example to use separate SQLCipher-persistent profiles, reopen both clients after Welcome delivery, and complete bidirectional application-message delivery after restart.
 - Made native OS credential-store provisioning the default for `PersistentMlsClient::open`; isolated environment-variable key loading behind the explicitly named development-only `open_with_development_key` method.
 - Added two-part MLS credential pinning: validated KeyPackages and Welcome senders must match both the expected BasicCredential identity bytes and Ed25519 signature public key. Added same-label/different-key impersonation regression tests for in-memory and persistent clients.

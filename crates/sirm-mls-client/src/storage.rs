@@ -10,7 +10,7 @@ use std::{
     env,
     fs::{self, File, OpenOptions},
     io,
-    path::Path,
+    path::{Path, PathBuf},
     rc::Rc,
     time::Duration,
 };
@@ -91,8 +91,8 @@ impl SqliteMlsProvider {
     /// On POSIX, the directory must be mode 0700 and the database file mode
     /// 0600. On Windows, use a per-user directory with a restrictive ACL.
     pub(crate) fn open(data_directory: &Path, storage_key: &[u8; 32]) -> Result<Self> {
-        let lock_file = lock_profile(data_directory)?;
-        Self::open_locked(data_directory, storage_key, lock_file)
+        let (lock_file, canonical_directory) = lock_profile(data_directory)?;
+        Self::open_locked(&canonical_directory, storage_key, lock_file)
     }
 
     /// Open a profile using a random key held in the operating-system credential store.
@@ -103,12 +103,12 @@ impl SqliteMlsProvider {
     /// before the credential is read or created, preventing concurrent first-open
     /// operations from racing to replace one another's key.
     pub(crate) fn open_with_system_keyring(data_directory: &Path, identity: &[u8]) -> Result<Self> {
-        let lock_file = lock_profile(data_directory)?;
-        let database_exists = profile_database_exists(data_directory)?;
-        let account = profile_keyring_account(data_directory, identity)?;
+        let (lock_file, canonical_directory) = lock_profile(data_directory)?;
+        let database_exists = profile_database_exists(&canonical_directory)?;
+        let account = profile_keyring_account(&canonical_directory, identity)?;
         let storage_key =
             load_or_create_profile_key(&NativeSystemKeyring, &account, database_exists)?;
-        Self::open_locked(data_directory, &storage_key, lock_file)
+        Self::open_locked(&canonical_directory, &storage_key, lock_file)
     }
 
     fn open_locked(data_directory: &Path, storage_key: &[u8; 32], lock_file: File) -> Result<Self> {
@@ -291,10 +291,14 @@ impl ProfileKeyStore for NativeSystemKeyring {
     }
 }
 
-fn lock_profile(data_directory: &Path) -> Result<File> {
+fn lock_profile(data_directory: &Path) -> Result<(File, PathBuf)> {
     prepare_private_directory(data_directory).map_err(MlsClientError::new)?;
 
-    let lock_path = data_directory.join("mls-profile.lock");
+    // Resolve parent-directory aliases (for example macOS /var -> /private/var)
+    // once, then use this same physical path for locking, key lookup, and SQLite.
+    let canonical_directory =
+        fs::canonicalize(data_directory).map_err(MlsClientError::new)?;
+    let lock_path = canonical_directory.join("mls-profile.lock");
     prepare_private_file(&lock_path).map_err(MlsClientError::new)?;
     let lock_file = OpenOptions::new()
         .read(true)
@@ -306,7 +310,7 @@ fn lock_profile(data_directory: &Path) -> Result<File> {
             "MLS profile is already open in another process or cannot be locked: {error}"
         ))
     })?;
-    Ok(lock_file)
+    Ok((lock_file, canonical_directory))
 }
 
 fn profile_database_exists(data_directory: &Path) -> Result<bool> {
@@ -322,7 +326,7 @@ fn profile_database_exists(data_directory: &Path) -> Result<bool> {
 }
 
 fn profile_keyring_account(data_directory: &Path, identity: &[u8]) -> Result<String> {
-    let path_bytes = canonical_profile_path_bytes(data_directory)?;
+    let path_bytes = profile_path_bytes(data_directory)?;
 
     let mut digest = Sha256::new();
     digest.update(b"RFT-SIRM/Secure-Communications/MLS-profile-key/v1\0");
@@ -344,19 +348,17 @@ fn profile_keyring_account(data_directory: &Path, identity: &[u8]) -> Result<Str
 }
 
 #[cfg(unix)]
-fn canonical_profile_path_bytes(data_directory: &Path) -> Result<Vec<u8>> {
+fn profile_path_bytes(data_directory: &Path) -> Result<Vec<u8>> {
     use std::os::unix::ffi::OsStrExt;
 
-    let canonical_directory = fs::canonicalize(data_directory).map_err(MlsClientError::new)?;
-    Ok(canonical_directory.as_os_str().as_bytes().to_vec())
+    Ok(data_directory.as_os_str().as_bytes().to_vec())
 }
 
 #[cfg(windows)]
-fn canonical_profile_path_bytes(data_directory: &Path) -> Result<Vec<u8>> {
+fn profile_path_bytes(data_directory: &Path) -> Result<Vec<u8>> {
     use std::os::windows::ffi::OsStrExt;
 
-    let canonical_directory = fs::canonicalize(data_directory).map_err(MlsClientError::new)?;
-    Ok(canonical_directory
+    Ok(data_directory
         .as_os_str()
         .encode_wide()
         .flat_map(u16::to_le_bytes)
@@ -364,7 +366,7 @@ fn canonical_profile_path_bytes(data_directory: &Path) -> Result<Vec<u8>> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn canonical_profile_path_bytes(_data_directory: &Path) -> Result<Vec<u8>> {
+fn profile_path_bytes(_data_directory: &Path) -> Result<Vec<u8>> {
     Err(MlsClientError::new(
         "the system keyring profile path encoding is unsupported on this platform",
     ))
@@ -600,6 +602,45 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn sqlcipher_profile_canonicalizes_symlinked_parent_directories_before_open() {
+        use std::{
+            os::unix::fs::{symlink, PermissionsExt},
+            sync::atomic::{AtomicU64, Ordering},
+        };
+
+        static NEXT_DIRECTORY_ID: AtomicU64 = AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "sirm-sqlcipher-parent-alias-{}-{}",
+            std::process::id(),
+            NEXT_DIRECTORY_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let physical_parent = root.join("physical");
+        let profile = physical_parent.join("profile");
+        let alias = root.join("alias");
+        fs::create_dir_all(&profile).expect("create physical profile directory");
+        fs::set_permissions(&profile, fs::Permissions::from_mode(0o700))
+            .expect("restrict physical profile directory");
+        symlink(&physical_parent, &alias).expect("create parent-directory alias");
+
+        let aliased_profile = alias.join("profile");
+        let provider = SqliteMlsProvider::open(&aliased_profile, &[0x42; 32])
+            .expect("open profile through a symlinked parent path");
+        drop(provider);
+
+        assert!(
+            profile.join("mls-state.sqlite3").is_file(),
+            "SQLCipher database must be created at the canonical physical profile path"
+        );
+        assert!(
+            profile.join("mls-profile.lock").is_file(),
+            "profile lock must use the same canonical physical path"
+        );
+
+        fs::remove_dir_all(&root).expect("remove isolated path-alias test directory");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn sqlcipher_database_open_refuses_a_symbolic_link() {
         use std::{
             os::unix::fs::symlink,
@@ -700,7 +741,8 @@ mod tests {
 
     #[test]
     fn keyring_account_is_stable_and_does_not_embed_the_identity_label() {
-        let directory = std::env::temp_dir();
+        let directory = fs::canonicalize(std::env::temp_dir())
+            .expect("canonicalize temporary directory");
         let identity = b"private-identity-label";
         let first = profile_keyring_account(&directory, identity).expect("derive account");
         let second = profile_keyring_account(&directory, identity).expect("derive account again");
