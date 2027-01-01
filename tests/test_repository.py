@@ -463,6 +463,7 @@ class RepositoryStructureTests(unittest.TestCase):
             2,
         )
         self.assertIn("deliberately does not reject tpma_nv_clear_stclear", prototype)
+        self.assertIn("these statements are inconsistent", prototype)
         self.assertIn("cannot be rolled back by deleting it and redefining it", prototype)
         self.assertIn("greater than any value previously held", prototype)
         self.assertIn("TPM2_NV_NAME_HEX", tpm_tests)
