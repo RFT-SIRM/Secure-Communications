@@ -416,6 +416,27 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("does not authenticate that tuple", documentation)
         self.assertIn("does not implement an authentication service", documentation)
 
+    def test_identity_device_enrollment_design_is_explicitly_unapproved(self) -> None:
+        design = (ROOT / "docs" / "IDENTITY_AND_DEVICE_ENROLLMENT.md").read_text(encoding="utf-8").lower()
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").lower()
+        identity = (ROOT / "docs" / "IDENTITY_AND_KEY_MANAGEMENT.md").read_text(encoding="utf-8").lower()
+        architecture = (ROOT / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8").lower()
+
+        self.assertIn("status: design proposal; not approved for implementation", design)
+        for marker in (
+            "out-of-band ceremony",
+            "single-use request",
+            "device revocation",
+            "key transparency",
+            "decisions required before implementation",
+            "no code in the current mls prototype resolves these decisions",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, design)
+        self.assertIn("identity_and_device_enrollment.md", identity)
+        self.assertIn("identity_and_device_enrollment.md", architecture)
+        self.assertIn("identity and device enrollment design record", changelog)
+
     def test_sqlcipher_profile_canonicalizes_directory_before_open(self) -> None:
         storage = (ROOT / "crates" / "sirm-mls-client" / "src" / "storage.rs").read_text(encoding="utf-8")
         self.assertIn("fn lock_profile(data_directory: &Path) -> Result<(File, PathBuf)>", storage)

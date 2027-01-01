@@ -48,7 +48,7 @@ A user's long-term identity and each device's cryptographic identity are distinc
 
 A fingerprint is a compact identifier for a key. It is not proof of a person's civil identity. Identity recovery must not introduce a silent server-held decryption key.
 
-See [Identity and Key Management](IDENTITY_AND_KEY_MANAGEMENT.md).
+See [Identity and Key Management](IDENTITY_AND_KEY_MANAGEMENT.md) and the unapproved [Identity and Device Enrollment Design](IDENTITY_AND_DEVICE_ENROLLMENT.md).
 
 ## 5. One-to-one session plane
 
