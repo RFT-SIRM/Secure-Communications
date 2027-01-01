@@ -111,14 +111,25 @@ impl MlsClient<OpenMlsRustCrypto> {
 }
 
 impl PersistentMlsClient {
-    /// Open or create an encrypted local MLS profile.
+    /// Open or create an encrypted local MLS profile using the operating-system credential store.
     ///
-    /// Development convenience wrapper that reads a 256-bit key from
-    /// SIRM_MLS_STORAGE_KEY_HEX. Applications should prefer open_with_system_keyring
-    /// or supply a protected key through open_with_key. On POSIX,
-    /// the profile directory must be mode 0700 and the database file mode 0600.
-    /// On Windows, use a per-user directory with a restrictive ACL.
+    /// A random 256-bit SQLCipher key is provisioned in the native credential store
+    /// for a new profile. Existing profiles fail closed if their matching key is
+    /// missing or malformed. On POSIX, the profile directory must be mode 0700
+    /// and database and lock files must be mode 0600. On Windows, use a per-user
+    /// directory protected by a restrictive ACL.
     pub fn open(data_directory: impl AsRef<Path>, identity: &[u8]) -> Result<Self> {
+        Self::open_with_system_keyring(data_directory, identity)
+    }
+
+    /// Open or create a profile with an environment-supplied key for development only.
+    ///
+    /// This method reads SIRM_MLS_STORAGE_KEY_HEX. It is not a protected key store
+    /// and must not be used as the default application profile-opening path.
+    pub fn open_with_development_key(
+        data_directory: impl AsRef<Path>,
+        identity: &[u8],
+    ) -> Result<Self> {
         let storage_key = storage::load_development_storage_key().map_err(MlsClientError::new)?;
         Self::open_with_key(data_directory, identity, &storage_key)
     }

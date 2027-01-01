@@ -391,6 +391,19 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("sirm_mls_storage_key_hex", docs)
         self.assertIn("not part of the v0.2.0 archive", passport)
 
+    def test_persistent_mls_profile_open_defaults_to_native_credential_store(self) -> None:
+        source = (ROOT / "crates" / "sirm-mls-client" / "src" / "lib.rs").read_text(encoding="utf-8")
+        start = source.index("impl PersistentMlsClient {")
+        end = source.index("\nimpl<P> MlsClient", start)
+        implementation = source[start:end]
+        open_start = implementation.index("pub fn open(")
+        keyring_start = implementation.index("pub fn open_with_system_keyring(", open_start)
+        default_open = implementation[open_start:keyring_start]
+        self.assertIn("Self::open_with_system_keyring(data_directory, identity)", default_open)
+        self.assertNotIn("SIRM_MLS_STORAGE_KEY_HEX", default_open)
+        self.assertIn("pub fn open_with_development_key(", implementation)
+        self.assertIn("load_development_storage_key()", implementation)
+
     def test_protocol_selection_record_does_not_claim_an_implemented_session(self) -> None:
         decision = (ROOT / "docs" / "PROTOCOL_SELECTION.md").read_text(encoding="utf-8").lower()
         self.assertIn("no production end-to-end protocol implementation is approved", decision)

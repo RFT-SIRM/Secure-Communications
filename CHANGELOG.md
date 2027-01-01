@@ -4,6 +4,7 @@ All notable project changes are recorded here. Dates use ISO 8601.
 
 ## [Unreleased]
 
+- Made native OS credential-store provisioning the default for `PersistentMlsClient::open`; isolated environment-variable key loading behind the explicitly named development-only `open_with_development_key` method.
 - Added native OS credential-store provisioning for persistent MLS profile keys, with per-profile locking, random 256-bit key generation, opaque path/identity-derived keyring account names, and fail-closed handling for missing or malformed keys on existing databases. Existing credentials are also rejected when the database has disappeared, preventing silent profile reinitialization.
 - Added SQLite `SQLITE_OPEN_NOFOLLOW` protection and regression coverage for final-component database symlinks. Added persistent-profile source and test files to source-archive validation.
 - Added key-lifecycle regression tests using an isolated fake credential store; documented platform backends, profile-location binding, and the remaining backup, recovery, and key-rotation boundaries.

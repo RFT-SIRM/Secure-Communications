@@ -2,7 +2,7 @@
 
 ## Status
 
-This threat model covers the design, the experimental single-node relay, and the boundaries of the untagged two-member MLS client prototype on `main`. The relay implements bounded opaque-envelope storage and transport controls. The Rust client demonstrates a limited classical RFC 9420 flow, an HTTP adapter to that relay, and an experimental persistent SQLite profile encrypted by SQLCipher at the database-page level. The API accepts an externally supplied key and also provides an experimental native OS credential-store integration for profile-key provisioning; the environment-variable wrapper remains development-only. This is not a deployed end-to-end messenger or a completed client security boundary. Threat-model statements and passing tests are not evidence of complete communications security.
+This threat model covers the design, the experimental single-node relay, and the boundaries of the untagged two-member MLS client prototype on `main`. The relay implements bounded opaque-envelope storage and transport controls. The Rust client demonstrates a limited classical RFC 9420 flow, an HTTP adapter to that relay, and an experimental persistent SQLite profile encrypted by SQLCipher at the database-page level. The default profile-opening API provisions and retrieves its key through the native OS credential store; an application-supplied key remains supported, and the environment-variable path is isolated behind an explicitly named development-only method. This is not a deployed end-to-end messenger or a completed client security boundary. Threat-model statements and passing tests are not evidence of complete communications security.
 
 ## 1. Assets
 
@@ -108,7 +108,7 @@ The `sirm-mls-client` prototype:
 - uses the classical RFC 9420 MTI ciphersuite, not a post-quantum profile;
 - retains an in-memory provider for isolated tests and adds a persistent profile based on the upstream OpenMLS SQLite provider;
 - uses SQLCipher to encrypt and authenticate SQLite database pages, performs MLS state changes and metadata updates in one SQLite transaction, and locks each profile against concurrent opens;
-- offers `open_with_key` for an application-supplied 256-bit key and an experimental `open_with_system_keyring` path that stores a generated key in the platform credential store; the environment-variable wrapper is development-only, and key rotation, backup, and recovery are not implemented;
+- defaults to native OS credential-store key provisioning through `PersistentMlsClient::open`, retains `open_with_key` for application-managed keys, and confines environment-variable key loading to `open_with_development_key`; key rotation, backup, and recovery are not implemented;
 - derives an opaque keyring account identifier from the canonical profile directory and identity label, and fails closed if an existing database has no matching keyring secret; moving the profile directory therefore requires an explicit key migration;
 - uses SQLCipher page encryption and page authentication. This protects SQLite schema, row keys, indexes, and values within the encrypted database, but does not conceal external file metadata or detect rollback to an older valid database snapshot. WAL and backups may retain older encrypted pages; secure-delete is not a physical-erasure guarantee;
 - has a bounded relay HTTP adapter and a CI example for a relay-backed two-member exchange, but administrator-based mailbox provisioning is only a test harness, not authenticated device enrollment;
