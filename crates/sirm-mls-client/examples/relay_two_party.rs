@@ -45,12 +45,16 @@ impl TemporaryProfile {
             encode_hex(&suffix)
         ));
 
-        let mut builder = DirBuilder::new();
         #[cfg(unix)]
-        {
+        let mut builder = {
             use std::os::unix::fs::DirBuilderExt;
+            let mut builder = DirBuilder::new();
             builder.mode(0o700);
-        }
+            builder
+        };
+        #[cfg(not(unix))]
+        let builder = DirBuilder::new();
+
         builder.create(&path)?;
         Ok(Self(path))
     }
