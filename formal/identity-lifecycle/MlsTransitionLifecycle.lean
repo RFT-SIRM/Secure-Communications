@@ -302,14 +302,15 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (anchorIsUnavailable : state.anchorAvailable = false)
       (journalMatches : state.journal = some entry)
       (databaseMatchesBase : state.databaseGeneration = entry.fromGeneration)
-      (observedUnchanged : entry.fromGeneration = state.anchorGeneration)
+      (observedGeneration : Nat)
+      (observedUnchanged : observedGeneration = entry.fromGeneration)
       (resultNotReleased : state.resultReleased = false)
       (relayNotAcknowledged : state.relayAcknowledged = false)
       : TransitionStep state
           { state with
             phase := .ready
             anchorAvailable := true
-            anchorGeneration := entry.fromGeneration
+            anchorGeneration := observedGeneration
             journal := none
             stagedDatabaseDurable := false
             journalDurable := false
@@ -327,7 +328,8 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (journalMatches : state.journal = some entry)
       (profileMatches : entry.profileCommitment = state.profileCommitment)
       (databaseMatchesBase : state.databaseGeneration = entry.fromGeneration)
-      (observedTarget : entry.toGeneration = state.anchorGeneration + 1)
+      (observedGeneration : Nat)
+      (observedTarget : observedGeneration = entry.toGeneration)
       (nextIsExact : entry.toGeneration = entry.fromGeneration + 1)
       (stagedDatabaseIsDurable : state.stagedDatabaseDurable = true)
       (journalIsDurable : state.journalDurable = true)
@@ -338,7 +340,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
           { state with
             phase := .anchored
             anchorAvailable := true
-            anchorGeneration := entry.toGeneration }
+            anchorGeneration := observedGeneration }
 
   /--
   A counter value other than the exact old or next generation is not repaired
@@ -350,11 +352,14 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (isRecoveryRequired : state.phase = .recoveryRequired)
       (anchorIsUnavailable : state.anchorAvailable = false)
       (journalMatches : state.journal = some entry)
+      (observedGeneration : Nat)
       (observedUnexpected :
-        state.anchorGeneration ≠ entry.fromGeneration ∧
-        state.anchorGeneration ≠ entry.toGeneration)
+        observedGeneration ≠ entry.fromGeneration ∧
+        observedGeneration ≠ entry.toGeneration)
       : TransitionStep state
-          { state with anchorAvailable := true }
+          { state with
+            anchorAvailable := true
+            anchorGeneration := observedGeneration }
 
   /--
   A crash after anchor advancement but before the local phase update is
@@ -419,40 +424,11 @@ theorem transition_preserves_profile_commitment
 theorem preparation_preserves_active_generations
     (state next : ProfileState)
     (step : TransitionStep state next)
-    (isPrepared : next.phase = .prepared) :
+    (stateWasReady : state.phase = .ready)
+    (nextIsPrepared : next.phase = .prepared) :
     next.databaseGeneration = state.databaseGeneration ∧
     next.anchorGeneration = state.anchorGeneration := by
-  cases step with
-  | prepare _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
-      simp
-  | advanceAnchor _ _ h _ _ _ _ _ _ _ _ _ _ _ =>
-      simp [h] at isPrepared
-  | recordAnchorAdvance _ _ h _ _ _ _ _ _ _ _ _ _ _ =>
-      simp [h] at isPrepared
-  | publish _ _ h _ _ _ _ _ _ _ _ _ _ _ =>
-      simp [h] at isPrepared
-  | releaseResult _ _ h _ _ _ _ _ _ _ _ _ =>
-      simp [h] at isPrepared
-  | acknowledgeRelay _ _ h _ _ _ _ _ _ _ _ _ _ =>
-      simp [h] at isPrepared
-  | complete _ _ h _ _ _ _ _ _ _ =>
-      simp [h] at isPrepared
-  | abortPreparedBeforeAnchor _ _ h _ _ _ _ _ _ =>
-      simp [h] at isPrepared
-  | anchorOutcomeUnknown _ h _ _ _ =>
-      simp [h] at isPrepared
-  | resolveUnknownUnchanged _ _ h _ _ _ _ _ _ =>
-      simp [h] at isPrepared
-  | resolveUnknownAdvanced _ _ h _ _ _ _ _ _ _ _ _ _ _ =>
-      simp [h] at isPrepared
-  | resolveUnknownUnexpected _ _ h _ _ _ =>
-      simp [h] at isPrepared
-  | resumePreparedAfterAnchorAdvance _ _ h _ _ _ _ _ _ _ _ _ _ _ =>
-      simp [h] at isPrepared
-  | failClosedAnchored _ _ h _ _ _ _ _ =>
-      simp [h] at isPrepared
-  | failClosedUnjournaledMismatch _ h _ _ =>
-      simp [h] at isPrepared
+  cases step <;> simp_all
 
 theorem result_release_requires_publication
     (state next : ProfileState)
@@ -484,16 +460,21 @@ theorem failed_anchor_outcome_is_unavailable
     next.phase = .recoveryRequired := by
   cases step <;> simp_all
 
-theorem unexpected_anchor_value_remains_recovery_required
+theorem unexpected_anchor_observation_stays_blocked
     (state next : ProfileState)
     (step : TransitionStep state next)
-    (unknown : next.phase = .recoveryRequired)
-    (available : next.anchorAvailable = true)
+    (isRecoveryRequired : state.phase = .recoveryRequired)
+    (anchorWasUnavailable : state.anchorAvailable = false)
     (entry : TransitionJournal)
-    (observed : next.anchorGeneration ≠ entry.fromGeneration ∧
-      next.anchorGeneration ≠ entry.toGeneration) :
-    next.phase = .recoveryRequired := by
-  exact unknown
+    (journalMatches : state.journal = some entry)
+    (observedGeneration : Nat)
+    (unexpected :
+      observedGeneration ≠ entry.fromGeneration ∧
+      observedGeneration ≠ entry.toGeneration) :
+    next.phase = .recoveryRequired ∧
+    next.anchorAvailable = true ∧
+    next.anchorGeneration = observedGeneration := by
+  cases step <;> simp_all
 
 theorem recovery_required_is_not_usable
     (state : ProfileState)
@@ -507,9 +488,12 @@ theorem recovery_required_is_not_usable
 theorem inbound_completion_requires_relay_ack
     (state next : ProfileState)
     (step : TransitionStep state next)
-    (isComplete : next.phase = .ready)
-    (inbound : ∃ entry, entry.kind = .inboundApplicationMessage) :
-    True := by
-  trivial
+    (stateWasPublished : state.phase = .published)
+    (entry : TransitionJournal)
+    (journalMatches : state.journal = some entry)
+    (isInbound : entry.kind = .inboundApplicationMessage)
+    (isComplete : next.phase = .ready) :
+    state.relayAcknowledged = true := by
+  cases step <;> simp_all [RelayAcknowledgementRequired]
 
 end SecureCommunications.MlsTransitionLifecycle
