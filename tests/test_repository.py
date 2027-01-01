@@ -857,6 +857,7 @@ class RepositoryStructureTests(unittest.TestCase):
             "completedOperationIdIsFresh",
             "initialState_has_unique_completed_operation_ids",
             "transition_preserves_unique_completed_operation_ids",
+            "nonUniqueCompletedLedger_fails_closed",
             "inbound_relay_acknowledgement_requires_application_ack",
             "outbound_delivery_receipt_requires_result_release",
         ):
