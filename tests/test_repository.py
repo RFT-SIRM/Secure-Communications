@@ -621,7 +621,7 @@ class RepositoryStructureTests(unittest.TestCase):
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, model)
-        self.assertNotRegex(model, r"\\b(?:sorry|admit|axiom)\\b")
+        self.assertNotRegex(model, r"\b(?:sorry|admit|axiom)\b")
         self.assertIn('lake-check: "paranoid"', workflow)
         self.assertIn("axiom-audit: true", workflow)
         self.assertIn('"docs/PERSISTENT_PROFILE_LIFECYCLE.md"', workflow)
