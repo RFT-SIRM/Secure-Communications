@@ -391,6 +391,54 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("sirm_mls_storage_key_hex", docs)
         self.assertIn("not part of the v0.2.0 archive", passport)
 
+    def test_mls_credential_pinning_binds_identity_label_to_signature_key(self) -> None:
+        source = (ROOT / "crates" / "sirm-mls-client" / "src" / "lib.rs").read_text(encoding="utf-8")
+        unit_tests = (ROOT / "crates" / "sirm-mls-client" / "tests" / "two_party.rs").read_text(encoding="utf-8")
+        persistent_tests = (ROOT / "crates" / "sirm-mls-client" / "tests" / "persistent_storage.rs").read_text(encoding="utf-8")
+        documentation = (ROOT / "docs" / "MLS_CLIENT_PROTOTYPE.md").read_text(encoding="utf-8").lower()
+        for marker in (
+            "pub struct MlsCredentialPin",
+            "pub fn credential_pin(&self)",
+            "peer_leaf.signature_key().as_slice()",
+            "inviter_leaf.signature_key().as_slice()",
+            "expected_peer.identity()",
+            "expected_inviter.identity()",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, source)
+        for marker in (
+            "key_package_requires_matching_identity_and_signature_key",
+            "welcome_requires_matching_identity_and_signature_key",
+        ):
+            with self.subTest(test=marker):
+                self.assertIn(marker, unit_tests)
+        self.assertIn("persistent_profiles_reject_credential_label_reuse_with_different_keys", persistent_tests)
+        self.assertIn("does not authenticate that tuple", documentation)
+        self.assertIn("does not implement an authentication service", documentation)
+
+    def test_sqlcipher_profile_canonicalizes_directory_before_open(self) -> None:
+        storage = (ROOT / "crates" / "sirm-mls-client" / "src" / "storage.rs").read_text(encoding="utf-8")
+        self.assertIn("fn lock_profile(data_directory: &Path) -> Result<(File, PathBuf)>", storage)
+        self.assertIn("fs::canonicalize(data_directory)", storage)
+        self.assertIn("SQLITE_OPEN_NOFOLLOW", storage)
+        self.assertIn("sqlcipher_profile_canonicalizes_symlinked_parent_directories_before_open", storage)
+
+    def test_persistent_mls_profile_open_defaults_to_native_credential_store(self) -> None:
+        source = (ROOT / "crates" / "sirm-mls-client" / "src" / "lib.rs").read_text(encoding="utf-8")
+        start = source.index("impl PersistentMlsClient {")
+        end = source.index("\nimpl<P> MlsClient", start)
+        implementation = source[start:end]
+        open_start = implementation.index("pub fn open(")
+        development_doc = implementation.index(
+            "/// Open or create a profile with an environment-supplied key for development only.",
+            open_start,
+        )
+        default_open = implementation[open_start:development_doc]
+        self.assertIn("Self::open_with_system_keyring(data_directory, identity)", default_open)
+        self.assertNotIn("SIRM_MLS_STORAGE_KEY_HEX", default_open)
+        self.assertIn("pub fn open_with_development_key(", implementation)
+        self.assertIn("load_development_storage_key()", implementation)
+
     def test_protocol_selection_record_does_not_claim_an_implemented_session(self) -> None:
         decision = (ROOT / "docs" / "PROTOCOL_SELECTION.md").read_text(encoding="utf-8").lower()
         self.assertIn("no production end-to-end protocol implementation is approved", decision)
@@ -452,6 +500,14 @@ class RepositoryStructureTests(unittest.TestCase):
 
     def test_release_assets_workflow_is_tag_verified_and_scoped(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "release-assets.yml").read_text(encoding="utf-8")
+        repository_ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        for source_path in (
+            "crates/sirm-mls-client/src/storage.rs",
+            "crates/sirm-mls-client/tests/persistent_storage.rs",
+        ):
+            with self.subTest(source_path=source_path):
+                self.assertIn(f'"{source_path}"', repository_ci)
+                self.assertIn(f'"{source_path}"', workflow)
         self.assertIn("release:", workflow)
         self.assertIn("types:", workflow)
         self.assertIn("- published", workflow)

@@ -62,6 +62,43 @@ pub struct Invitation {
     pub welcome: Vec<u8>,
 }
 
+/// A caller-supplied pin for a remote MLS credential.
+///
+/// The pin binds the opaque BasicCredential identity bytes to the Ed25519
+/// signature public key used by this prototype's fixed ciphersuite. The
+/// caller must authenticate this pair through a trusted directory or an
+/// out-of-band contact-verification ceremony. Constructing or exchanging a
+/// pin does not itself authenticate a person or device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MlsCredentialPin {
+    identity: Vec<u8>,
+    signature_public_key: [u8; 32],
+}
+
+impl MlsCredentialPin {
+    /// Construct a credential pin from identity bytes and an Ed25519 public key.
+    pub fn new(identity: &[u8], signature_public_key: &[u8]) -> Result<Self> {
+        validate_identity_label(identity)?;
+        let signature_public_key: [u8; 32] = signature_public_key.try_into().map_err(|_| {
+            MlsClientError::new("Ed25519 signature public key must contain exactly 32 bytes")
+        })?;
+        Ok(Self {
+            identity: identity.to_vec(),
+            signature_public_key,
+        })
+    }
+
+    /// Opaque BasicCredential identity bytes.
+    pub fn identity(&self) -> &[u8] {
+        &self.identity
+    }
+
+    /// Ed25519 signature public key bytes.
+    pub fn signature_public_key(&self) -> &[u8] {
+        &self.signature_public_key
+    }
+}
+
 /// One local MLS client, parameterized by its OpenMLS provider.
 ///
 /// The default provider is ephemeral and intended for tests. Use
@@ -111,20 +148,48 @@ impl MlsClient<OpenMlsRustCrypto> {
 }
 
 impl PersistentMlsClient {
-    /// Open or create an encrypted local MLS profile.
+    /// Open or create an encrypted local MLS profile using the operating-system credential store.
     ///
-    /// Development convenience wrapper that reads a 256-bit key from
-    /// SIRM_MLS_STORAGE_KEY_HEX. Applications should prefer open_with_key and
-    /// obtain the key from a protected key provider. On POSIX, the profile
-    /// directory must be mode 0700 and the database file mode 0600. On Windows,
-    /// use a per-user directory with a restrictive ACL.
+    /// A random 256-bit SQLCipher key is provisioned in the native credential store
+    /// for a new profile. Existing profiles fail closed if their matching key is
+    /// missing or malformed. On POSIX, the profile directory must be mode 0700
+    /// and database and lock files must be mode 0600. On Windows, use a per-user
+    /// directory protected by a restrictive ACL.
     pub fn open(data_directory: impl AsRef<Path>, identity: &[u8]) -> Result<Self> {
+        Self::open_with_system_keyring(data_directory, identity)
+    }
+
+    /// Open or create a profile with an environment-supplied key for development only.
+    ///
+    /// This method reads SIRM_MLS_STORAGE_KEY_HEX. It is not a protected key store
+    /// and must not be used as the default application profile-opening path.
+    pub fn open_with_development_key(
+        data_directory: impl AsRef<Path>,
+        identity: &[u8],
+    ) -> Result<Self> {
         let storage_key = storage::load_development_storage_key().map_err(MlsClientError::new)?;
         Self::open_with_key(data_directory, identity, &storage_key)
     }
 
-    /// Open a persistent profile using a key supplied by the application's
-    /// protected key provider, such as an operating-system keychain.
+    /// Open or create a persistent profile using the operating-system credential store.
+    ///
+    /// A random 256-bit SQLCipher key is created in the OS credential store only
+    /// when the database does not yet exist. If an existing database has no
+    /// matching credential, opening fails closed rather than replacing its key.
+    /// The keyring account is derived from the canonical profile directory and
+    /// identity label; moving the directory requires an explicit key migration
+    /// or the open_with_key API.
+    pub fn open_with_system_keyring(
+        data_directory: impl AsRef<Path>,
+        identity: &[u8],
+    ) -> Result<Self> {
+        validate_identity_label(identity)?;
+        let provider =
+            SqliteMlsProvider::open_with_system_keyring(data_directory.as_ref(), identity)?;
+        Self::open_from_provider(provider, identity)
+    }
+
+    /// Open a persistent profile using a key supplied by the calling application.
     ///
     /// SQLCipher encrypts and authenticates database pages. The caller should
     /// keep key material in a zeroizing container for its entire lifetime and
@@ -135,8 +200,11 @@ impl PersistentMlsClient {
         storage_key: &[u8; 32],
     ) -> Result<Self> {
         validate_identity_label(identity)?;
-
         let provider = SqliteMlsProvider::open(data_directory.as_ref(), storage_key)?;
+        Self::open_from_provider(provider, identity)
+    }
+
+    fn open_from_provider(provider: SqliteMlsProvider, identity: &[u8]) -> Result<Self> {
         let metadata = provider.load_metadata()?;
         let connection = provider.connection();
 
@@ -231,6 +299,14 @@ impl<P> MlsClient<P>
 where
     P: openmls::storage::OpenMlsProvider,
 {
+    /// Export this client's public BasicCredential identity and signing-key pin.
+    ///
+    /// The returned values are public, but the caller must authenticate their
+    /// association with the intended contact before trusting them.
+    pub fn credential_pin(&self) -> Result<MlsCredentialPin> {
+        MlsCredentialPin::new(&self.identity, &self.signature_keys.to_public_vec())
+    }
+
     /// Generate a signed public KeyPackage for an invitation by another member.
     pub fn create_key_package(&self) -> Result<Vec<u8>> {
         self.with_storage_transaction(|| {
@@ -253,15 +329,16 @@ where
 
     /// Create a new two-member MLS group and invite the expected peer.
     ///
-    /// The caller must supply peer identity bytes obtained from an
-    /// authenticated directory or a user-verified contact record. OpenMLS
-    /// validates the KeyPackage signature and protocol constraints; this
-    /// comparison binds the validated credential label to the caller's
-    /// independently trusted expectation. It does not establish a civil identity.
+    /// OpenMLS validates the KeyPackage signature, protocol version, and
+    /// ciphersuite. This method additionally requires both the BasicCredential
+    /// identity bytes and Ed25519 signature public key to match the caller's
+    /// independently authenticated pin. The pin itself is not a civil-identity
+    /// proof; the caller must obtain it from a trusted directory or
+    /// user-verified contact ceremony.
     pub fn create_group_and_invite(
         &mut self,
         key_package: &[u8],
-        expected_peer_identity: &[u8],
+        expected_peer: &MlsCredentialPin,
     ) -> Result<Invitation> {
         if self.group.is_some() {
             return Err(MlsClientError::new(
@@ -269,7 +346,6 @@ where
             ));
         }
         validate_wire_size(key_package)?;
-        validate_identity_label(expected_peer_identity)?;
 
         let (invitation, group) = self.with_storage_transaction(|| {
             // Parse into OpenMLS's untrusted input type, then validate the
@@ -284,14 +360,12 @@ where
                     "peer KeyPackage uses an unsupported ciphersuite",
                 ));
             }
-            if peer_key_package
-                .leaf_node()
-                .credential()
-                .serialized_content()
-                != expected_peer_identity
+            let peer_leaf = peer_key_package.leaf_node();
+            if peer_leaf.credential().serialized_content() != expected_peer.identity()
+                || peer_leaf.signature_key().as_slice() != expected_peer.signature_public_key()
             {
                 return Err(MlsClientError::new(
-                    "peer KeyPackage identity does not match the trusted expected identity",
+                    "peer KeyPackage credential does not match the trusted identity and signing-key pin",
                 ));
             }
 
@@ -333,21 +407,22 @@ where
         Ok(invitation)
     }
 
-    /// Join a conversation from an MLS Welcome whose inviter matches a trusted label.
+    /// Join a conversation from an MLS Welcome whose inviter matches a trusted pin.
     ///
-    /// expected_inviter_identity must come from an authenticated directory or
-    /// a user-verified contact record. OpenMLS validates the Welcome and its
-    /// sender leaf; this comparison binds that verified credential label to the
-    /// caller's independent expectation. This prototype does not implement the
-    /// Authentication Service or the contact-verification ceremony itself.
+    /// OpenMLS validates the Welcome. Before importing the group, this method
+    /// checks that the verified sender leaf's BasicCredential identity bytes
+    /// and Ed25519 signature public key both match the caller's expected pin.
+    /// The caller must authenticate that pin independently; this prototype
+    /// does not implement the Authentication Service or contact-verification
+    /// ceremony itself.
     ///
-    /// Persistent clients roll back local storage writes when the expected
-    /// inviter check fails. The in-memory test client has no transactional
-    /// storage and should discard that client after a failed staged Welcome.
+    /// Persistent clients preserve one-time KeyPackage consumption when a
+    /// staged Welcome is rejected. The in-memory test client should be
+    /// discarded after a failed staged Welcome.
     pub fn join_group(
         &mut self,
         welcome_bytes: &[u8],
-        expected_inviter_identity: &[u8],
+        expected_inviter: &MlsCredentialPin,
     ) -> Result<()> {
         if self.group.is_some() {
             return Err(MlsClientError::new(
@@ -355,7 +430,6 @@ where
             ));
         }
         validate_wire_size(welcome_bytes)?;
-        validate_identity_label(expected_inviter_identity)?;
 
         // OpenMLS consumes the one-time KeyPackage private material while
         // staging a Welcome, even if the application later rejects the sender
@@ -388,14 +462,12 @@ where
         })?;
         let staged = staged?;
 
-        let inviter_identity = staged
-            .welcome_sender()
-            .map_err(MlsClientError::new)?
-            .credential()
-            .serialized_content();
-        if inviter_identity != expected_inviter_identity {
+        let inviter_leaf = staged.welcome_sender().map_err(MlsClientError::new)?;
+        if inviter_leaf.credential().serialized_content() != expected_inviter.identity()
+            || inviter_leaf.signature_key().as_slice() != expected_inviter.signature_public_key()
+        {
             return Err(MlsClientError::new(
-                "Welcome sender identity does not match the trusted expected inviter",
+                "Welcome sender credential does not match the trusted identity and signing-key pin",
             ));
         }
 
@@ -617,11 +689,13 @@ mod tests {
     fn rejects_authenticated_application_payloads_over_the_inbound_limit() {
         let mut alice = MlsClient::new(b"alice-device-1").expect("create Alice");
         let mut bob = MlsClient::new(b"bob-device-1").expect("create Bob");
+        let bob_pin = bob.credential_pin().expect("export Bob credential pin");
+        let alice_pin = alice.credential_pin().expect("export Alice credential pin");
         let key_package = bob.create_key_package().expect("create Bob KeyPackage");
         let invitation = alice
-            .create_group_and_invite(&key_package, b"bob-device-1")
+            .create_group_and_invite(&key_package, &bob_pin)
             .expect("create group and invite Bob");
-        bob.join_group(&invitation.welcome, b"alice-device-1")
+        bob.join_group(&invitation.welcome, &alice_pin)
             .expect("join Bob");
 
         // Bypass the outbound cap to model an authenticated peer sending a

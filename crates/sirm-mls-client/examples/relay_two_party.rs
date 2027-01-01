@@ -1,8 +1,12 @@
-use std::error::Error;
+use std::{
+    error::Error,
+    fs::{self, DirBuilder},
+    path::{Path, PathBuf},
+};
 
 use sirm_mls_client::{
     relay::{MailboxReader, ReceivedEnvelope, RelayClient},
-    MlsClient,
+    PersistentMlsClient,
 };
 use zeroize::Zeroizing;
 
@@ -18,6 +22,60 @@ fn receive_one(
         .ok_or_else(|| std::io::Error::other("expected one relay envelope").into())
 }
 
+fn encode_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut encoded = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let byte = *byte;
+        encoded.push(HEX[(byte >> 4) as usize] as char);
+        encoded.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    encoded
+}
+
+struct TemporaryProfile(PathBuf);
+
+impl TemporaryProfile {
+    fn new() -> Result<Self, Box<dyn Error>> {
+        let mut suffix = [0_u8; 16];
+        getrandom::fill(&mut suffix)?;
+        let path = std::env::temp_dir().join(format!(
+            "sirm-mls-relay-{}-{}",
+            std::process::id(),
+            encode_hex(&suffix)
+        ));
+
+        #[cfg(unix)]
+        let builder = {
+            use std::os::unix::fs::DirBuilderExt;
+            let mut builder = DirBuilder::new();
+            builder.mode(0o700);
+            builder
+        };
+        #[cfg(not(unix))]
+        let builder = DirBuilder::new();
+
+        builder.create(&path)?;
+        Ok(Self(path))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TemporaryProfile {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn new_profile_key() -> Result<Zeroizing<[u8; 32]>, Box<dyn Error>> {
+    let mut key = Zeroizing::new([0_u8; 32]);
+    getrandom::fill(&mut key[..])?;
+    Ok(key)
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let relay_url = std::env::var("SIRM_RELAY_URL")?;
     let admin_token = Zeroizing::new(std::env::var("SIRM_RELAY_ADMIN_TOKEN")?);
@@ -30,8 +88,22 @@ fn main() -> Result<(), Box<dyn Error>> {
     let bob_credentials = relay.create_mailbox(admin_token.as_str())?;
     let (bob_writer, bob_reader) = bob_credentials.into_capabilities();
 
-    let mut alice = MlsClient::new(b"alice-device-1")?;
-    let mut bob = MlsClient::new(b"bob-device-1")?;
+    // CI uses application-supplied ephemeral keys and does not access a
+    // developer's native keychain. Deployed applications should use open().
+    let alice_profile = TemporaryProfile::new()?;
+    let bob_profile = TemporaryProfile::new()?;
+    let alice_key = new_profile_key()?;
+    let bob_key = new_profile_key()?;
+
+    let mut alice =
+        PersistentMlsClient::open_with_key(alice_profile.path(), b"alice-device-1", &alice_key)?;
+    let mut bob =
+        PersistentMlsClient::open_with_key(bob_profile.path(), b"bob-device-1", &bob_key)?;
+    let alice_pin = alice.credential_pin()?;
+    let bob_pin = bob.credential_pin()?;
+
+    // This local example exchanges public pins directly. A deployed client
+    // must authenticate them through its independent contact-verification flow.
 
     // Bob's signed public KeyPackage is carried as an opaque relay envelope.
     let bob_key_package = bob.create_key_package()?;
@@ -41,8 +113,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "00000000000000000000000000000001",
     )?;
     let received_key_package = receive_one(&relay, &alice_reader, 0)?;
-    let invitation =
-        alice.create_group_and_invite(&received_key_package.envelope, b"bob-device-1")?;
+    let invitation = alice.create_group_and_invite(&received_key_package.envelope, &bob_pin)?;
     relay.acknowledge(&alice_reader, received_key_package.sequence)?;
 
     // Welcome establishes Bob's initial group state. The creator has already
@@ -53,8 +124,17 @@ fn main() -> Result<(), Box<dyn Error>> {
         "00000000000000000000000000000002",
     )?;
     let received_welcome = receive_one(&relay, &bob_reader, 0)?;
-    bob.join_group(&received_welcome.envelope, b"alice-device-1")?;
+    bob.join_group(&received_welcome.envelope, &alice_pin)?;
     relay.acknowledge(&bob_reader, received_welcome.sequence)?;
+
+    // Close both profile handles. Reopening must recover the group, signing
+    // identity, and MLS epoch/ratchet state from SQLCipher.
+    drop(alice);
+    drop(bob);
+    let mut alice =
+        PersistentMlsClient::open_with_key(alice_profile.path(), b"alice-device-1", &alice_key)?;
+    let mut bob =
+        PersistentMlsClient::open_with_key(bob_profile.path(), b"bob-device-1", &bob_key)?;
 
     // Application messages are MLS-encrypted before they reach the relay.
     let alice_ciphertext = alice.create_application_message(b"Hello from Alice")?;
@@ -83,6 +163,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     relay.acknowledge(&alice_reader, received_bob_message.sequence)?;
 
-    println!("Relay-backed MLS exchange succeeded in both directions.");
+    println!("Persistent relay-backed MLS exchange succeeded in both directions after restart.");
     Ok(())
 }

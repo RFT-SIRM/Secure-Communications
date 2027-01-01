@@ -2,7 +2,7 @@
 
 ## Status
 
-This threat model covers the design, the experimental single-node relay, and the boundaries of the untagged two-member MLS client prototype on `main`. The relay implements bounded opaque-envelope storage and transport controls. The Rust client demonstrates a limited classical RFC 9420 flow, an HTTP adapter to that relay, and an experimental persistent SQLite profile encrypted by SQLCipher at the database-page level. The API accepts an externally supplied key while a development wrapper reads an environment variable; an OS-backed key provider is not yet integrated; this is not a deployed end-to-end messenger or a completed client security boundary. Threat-model statements and passing tests are not evidence of complete communications security.
+This threat model covers the design, the experimental single-node relay, and the boundaries of the untagged two-member MLS client prototype on `main`. The relay implements bounded opaque-envelope storage and transport controls. The Rust client demonstrates a limited classical RFC 9420 flow, an HTTP adapter to that relay, and an experimental persistent SQLite profile encrypted by SQLCipher at the database-page level. The default profile-opening API provisions and retrieves its key through the native OS credential store; an application-supplied key remains supported, and the environment-variable path is isolated behind an explicitly named development-only method. This is not a deployed end-to-end messenger or a completed client security boundary. Threat-model statements and passing tests are not evidence of complete communications security.
 
 ## 1. Assets
 
@@ -103,17 +103,18 @@ These controls are specific to the relay transport code. They do not authenticat
 ## 9. Experimental MLS client residual risks
 
 The `sirm-mls-client` prototype:
-- validates incoming KeyPackages through OpenMLS and checks the credential label against an expected identity value;
-- validates the Welcome and compares its verified sender credential label to an expected inviter label;
+- validates incoming KeyPackages through OpenMLS and compares both the BasicCredential identity bytes and Ed25519 signing public key against a caller-supplied `MlsCredentialPin`;
+- validates the Welcome and compares both values in its verified sender leaf against the expected inviter pin;
 - uses the classical RFC 9420 MTI ciphersuite, not a post-quantum profile;
 - retains an in-memory provider for isolated tests and adds a persistent profile based on the upstream OpenMLS SQLite provider;
 - uses SQLCipher to encrypt and authenticate SQLite database pages, performs MLS state changes and metadata updates in one SQLite transaction, and locks each profile against concurrent opens;
-- offers `open_with_key` for an application-supplied 256-bit key; the environment-variable wrapper is development-only, and no OS keychain, hardware-backed key provider, rotation, backup, or recovery workflow is integrated;
+- defaults to native OS credential-store key provisioning through `PersistentMlsClient::open`, retains `open_with_key` for application-managed keys, and confines environment-variable key loading to `open_with_development_key`; key rotation, backup, and recovery are not implemented;
+- derives an opaque keyring account identifier from the canonical profile directory and identity label, and fails closed if an existing database has no matching keyring secret; moving the profile directory therefore requires an explicit key migration;
 - uses SQLCipher page encryption and page authentication. This protects SQLite schema, row keys, indexes, and values within the encrypted database, but does not conceal external file metadata or detect rollback to an older valid database snapshot. WAL and backups may retain older encrypted pages; secure-delete is not a physical-erasure guarantee;
 - has a bounded relay HTTP adapter and a CI example for a relay-backed two-member exchange, but administrator-based mailbox provisioning is only a test harness, not authenticated device enrollment;
 - still lacks a trusted Authentication Service/contact-verification ceremony, complete membership/commit policy, offline KeyPackage discovery, full Delivery Service operation, and independent interoperability/security review.
 
-The expected credential-label value must come from an independently trusted source. Label equality itself is not a proof of civil identity or device ownership. Rejected Welcome staging consumes the one-time KeyPackage private material; the client must generate a new KeyPackage rather than reuse it.
+The expected `MlsCredentialPin` must come from an independently trusted source. The pin binds a BasicCredential label to a specific Ed25519 signing public key, preventing a different key from reusing the label; it does not by itself prove civil identity or device ownership. Rejected Welcome staging consumes the one-time KeyPackage private material; the client must generate a new KeyPackage rather than reuse it.
 
 ## 10. Security claims policy
 
