@@ -23,8 +23,8 @@ fn test_index_auth() -> Vec<u8> {
     let encoded = std::env::var("SIRM_TEST_TPM2_NV_AUTH")
         .expect("SIRM_TEST_TPM2_NV_AUTH must contain the simulator index auth");
     let hex = encoded
-        .strip_prefix("hex:0x")
-        .expect("simulator index auth must use tpm2-tools hex:0x encoding");
+        .strip_prefix("hex:")
+        .expect("simulator index auth must use tpm2-tools hex: encoding");
     assert_eq!(
         hex.len(),
         64,
