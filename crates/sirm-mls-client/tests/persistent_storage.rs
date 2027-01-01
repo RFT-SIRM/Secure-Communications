@@ -70,7 +70,7 @@ fn rewrite_profile_generation(directory: &TestDirectory, generation: u64) {
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
     connection
-        .execute_batch(&format!("PRAGMA key = \\"x'{key_hex}'\\";"))
+        .execute_batch(&format!("PRAGMA key = \"x'{key_hex}'\";"))
         .expect("key SQLCipher generation-overflow fixture");
 
     let payload: Vec<u8> = connection
