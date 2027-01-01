@@ -108,7 +108,7 @@ Errors must distinguish authentication failure, unsupported format, stale genera
 
 ## 7. Formal model
 
-The abstract state machine is in ProfileLifecycle.lean. It models preparation, anchor advancement, publication, finalization, crash recovery, backup eligibility, and snapshot freshness.
+The abstract state machine is in [ProfileLifecycle.lean](../formal/identity-lifecycle/ProfileLifecycle.lean) and is summarized in the [Identity Lifecycle Formal Model](IDENTITY_LIFECYCLE_FORMAL_MODEL.md). It models preparation, anchor advancement, publication, finalization, crash recovery, backup eligibility, and snapshot freshness.
 
 The model assumes that a lower-level component supplies true evidence flags for key durability, staged database verification, and journal durability. It does not implement or prove those platform operations, the OS credential store, SQLite synchronization, SQLCipher, the cryptographic backup wrapper, or the external monotonic anchor.
 
