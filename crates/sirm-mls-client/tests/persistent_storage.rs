@@ -56,7 +56,12 @@ impl Drop for TestDirectory {
 }
 
 fn rewrite_profile_metadata_as_schema_v1(directory: &TestDirectory) {
-    let database = directory.path().join("mls-state.sqlite3");
+    // Match the production profile opener: macOS may expose the temporary
+    // directory through an alias such as /var/folders. Reopen the physical
+    // canonical path so SQLITE_OPEN_NOFOLLOW does not reject the alias.
+    let canonical_directory =
+        fs::canonicalize(directory.path()).expect("canonicalize legacy profile directory");
+    let database = canonical_directory.join("mls-state.sqlite3");
     let connection = Connection::open_with_flags(
         database,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
