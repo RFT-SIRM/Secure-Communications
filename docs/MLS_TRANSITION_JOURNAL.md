@@ -21,6 +21,8 @@ The operation classes represented in the model are:
 
 The model uses natural numbers as abstract identifiers and commitments. It does not choose wire encodings, a digest construction, a journal serialization, or an authentication format.
 
+The model represents the caller's exclusive per-profile writer lease as a required state predicate: every transaction constructor requires the lease to be held, and the transition relation preserves it. This captures the sequencing precondition; it does not implement, acquire, renew, or prove an operating-system/cross-process lock.
+
 ## Required transaction order
 
 1. **Acquire ownership and verify the base.** Hold an exclusive per-profile writer lease across the complete transition, including recovery. Authenticate the selected anchor endpoint and verify that the local database generation equals the independently observed anchor generation. The TPM read/increment primitive is not compare-and-swap; another authorized writer must not race the sequence.
@@ -60,6 +62,7 @@ An unavailable anchor is not equivalent to an unchanged anchor. A command error 
 
 The Lean transition relation models these boundaries:
 
+- an explicitly held, exclusive per-profile writer lease that every transition requires and preserves;
 - staging before external advance;
 - external advance followed by an explicit authenticated read-back record;
 - publication only at the exact anchored generation;
