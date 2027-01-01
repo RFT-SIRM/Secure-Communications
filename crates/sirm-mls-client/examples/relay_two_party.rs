@@ -116,16 +116,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     // identity, and MLS epoch/ratchet state from SQLCipher.
     drop(alice);
     drop(bob);
-    let mut alice = PersistentMlsClient::open_with_key(
-        alice_profile.path(),
-        b"alice-device-1",
-        &alice_key,
-    )?;
-    let mut bob = PersistentMlsClient::open_with_key(
-        bob_profile.path(),
-        b"bob-device-1",
-        &bob_key,
-    )?;
+    let mut alice =
+        PersistentMlsClient::open_with_key(alice_profile.path(), b"alice-device-1", &alice_key)?;
+    let mut bob =
+        PersistentMlsClient::open_with_key(bob_profile.path(), b"bob-device-1", &bob_key)?;
 
     // Application messages are MLS-encrypted before they reach the relay.
     let alice_ciphertext = alice.create_application_message(b"Hello from Alice")?;
