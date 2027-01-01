@@ -1,4 +1,4 @@
-# Identity Lifecycle Formal Model
+# Identity and Persistent Profile Lifecycle Formal Models
 
 ## Status and scope
 
