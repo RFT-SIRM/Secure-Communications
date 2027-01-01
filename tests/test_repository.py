@@ -433,7 +433,7 @@ class RepositoryStructureTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, design)
         self.assertIn("identity_and_device_enrollment.md", identity)
-        self.assertIn("unapproved identity and device enrollment design", architecture)
+        self.assertIn("identity_and_device_enrollment.md", architecture)
 
     def test_sqlcipher_profile_canonicalizes_directory_before_open(self) -> None:
         storage = (ROOT / "crates" / "sirm-mls-client" / "src" / "storage.rs").read_text(encoding="utf-8")
