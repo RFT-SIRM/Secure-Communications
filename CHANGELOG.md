@@ -4,6 +4,7 @@ All notable project changes are recorded here. Dates use ISO 8601.
 
 ## [Unreleased]
 
+- Extended the relay-backed MLS example to use separate SQLCipher-persistent profiles, reopen both clients after Welcome delivery, and complete bidirectional application-message delivery after restart.
 - Made native OS credential-store provisioning the default for `PersistentMlsClient::open`; isolated environment-variable key loading behind the explicitly named development-only `open_with_development_key` method.
 - Added two-part MLS credential pinning: validated KeyPackages and Welcome senders must match both the expected BasicCredential identity bytes and Ed25519 signature public key. Added same-label/different-key impersonation regression tests for in-memory and persistent clients.
 - Added native OS credential-store provisioning for persistent MLS profile keys, with per-profile locking, random 256-bit key generation, opaque path/identity-derived keyring account names, and fail-closed handling for missing or malformed keys on existing databases. Existing credentials are also rejected when the database has disappeared, preventing silent profile reinitialization.

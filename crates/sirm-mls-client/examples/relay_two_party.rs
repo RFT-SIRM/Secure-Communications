@@ -1,8 +1,12 @@
-use std::error::Error;
+use std::{
+    error::Error,
+    fs::{self, DirBuilder},
+    path::{Path, PathBuf},
+};
 
 use sirm_mls_client::{
     relay::{MailboxReader, ReceivedEnvelope, RelayClient},
-    MlsClient,
+    PersistentMlsClient,
 };
 use zeroize::Zeroizing;
 
@@ -18,6 +22,45 @@ fn receive_one(
         .ok_or_else(|| std::io::Error::other("expected one relay envelope").into())
 }
 
+struct TemporaryProfile(PathBuf);
+
+impl TemporaryProfile {
+    fn new() -> Result<Self, Box<dyn Error>> {
+        let mut suffix = [0_u8; 16];
+        getrandom::fill(&mut suffix)?;
+        let path = std::env::temp_dir().join(format!(
+            "sirm-mls-relay-{}-{}",
+            std::process::id(),
+            hex::encode(suffix)
+        ));
+
+        let mut builder = DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(&path)?;
+        Ok(Self(path))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TemporaryProfile {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn new_profile_key() -> Result<Zeroizing<[u8; 32]>, Box<dyn Error>> {
+    let mut key = Zeroizing::new([0_u8; 32]);
+    getrandom::fill(&mut key[..])?;
+    Ok(key)
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let relay_url = std::env::var("SIRM_RELAY_URL")?;
     let admin_token = Zeroizing::new(std::env::var("SIRM_RELAY_ADMIN_TOKEN")?);
@@ -30,8 +73,23 @@ fn main() -> Result<(), Box<dyn Error>> {
     let bob_credentials = relay.create_mailbox(admin_token.as_str())?;
     let (bob_writer, bob_reader) = bob_credentials.into_capabilities();
 
-    let mut alice = MlsClient::new(b"alice-device-1")?;
-    let mut bob = MlsClient::new(b"bob-device-1")?;
+    // CI uses application-supplied ephemeral keys and does not access a
+    // developer's native keychain. Deployed applications should use open().
+    let alice_profile = TemporaryProfile::new()?;
+    let bob_profile = TemporaryProfile::new()?;
+    let alice_key = new_profile_key()?;
+    let bob_key = new_profile_key()?;
+
+    let mut alice = PersistentMlsClient::open_with_key(
+        alice_profile.path(),
+        b"alice-device-1",
+        &alice_key,
+    )?;
+    let mut bob = PersistentMlsClient::open_with_key(
+        bob_profile.path(),
+        b"bob-device-1",
+        &bob_key,
+    )?;
     let alice_pin = alice.credential_pin()?;
     let bob_pin = bob.credential_pin()?;
 
@@ -60,10 +118,25 @@ fn main() -> Result<(), Box<dyn Error>> {
     bob.join_group(&received_welcome.envelope, &alice_pin)?;
     relay.acknowledge(&bob_reader, received_welcome.sequence)?;
 
+    // Close both profile handles. Reopening must recover the group, signing
+    // identity, and MLS epoch/ratchet state from SQLCipher.
+    drop(alice);
+    drop(bob);
+    let mut alice = PersistentMlsClient::open_with_key(
+        alice_profile.path(),
+        b"alice-device-1",
+        &alice_key,
+    )?;
+    let mut bob = PersistentMlsClient::open_with_key(
+        bob_profile.path(),
+        b"bob-device-1",
+        &bob_key,
+    )?;
+
     // Application messages are MLS-encrypted before they reach the relay.
     let alice_ciphertext = alice.create_application_message(b"Hello from Alice")?;
     relay.send_envelope(
-        &bob_writer,
+        &alice_writer,
         &alice_ciphertext,
         "00000000000000000000000000000003",
     )?;
@@ -76,7 +149,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let bob_ciphertext = bob.create_application_message(b"Hello from Bob")?;
     relay.send_envelope(
-        &alice_writer,
+        &bob_writer,
         &bob_ciphertext,
         "00000000000000000000000000000004",
     )?;
@@ -87,6 +160,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     relay.acknowledge(&alice_reader, received_bob_message.sequence)?;
 
-    println!("Relay-backed MLS exchange succeeded in both directions.");
+    println!("Persistent relay-backed MLS exchange succeeded in both directions after restart.");
     Ok(())
 }
