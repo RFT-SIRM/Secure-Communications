@@ -5,6 +5,7 @@ All notable project changes are recorded here. Dates use ISO 8601.
 ## [Unreleased]
 
 - Added an anti-rollback anchor and backup-format decision record plus an abstract Lean 4 provider contract; TPM and remote-witness backends remain unimplemented, age is only a candidate, and cross-device profile restore remains blocked by device-enrollment authorization.
+- Added an abstract per-transition MLS anchor-journal model for staged state, exact anchor advancement, authenticated read-back, database publication, result release, relay acknowledgement, and fail-closed crash recovery. It is a formal protocol model only; no runtime journal or anchor integration is implemented.
 
 - Added an unapproved persistent MLS profile lifecycle design and an abstract Lean 4 model for staged key rotation, external-anchor publication, crash recovery, backup eligibility, and stale-snapshot rejection; no runtime storage behavior changed.
 

@@ -10,6 +10,7 @@ on:
       - "docs/ANTI_ROLLBACK_AND_BACKUP_DECISIONS.md"
       - "docs/IDENTITY_AND_DEVICE_ENROLLMENT.md"
       - "docs/PERSISTENT_PROFILE_LIFECYCLE.md"
+      - "docs/MLS_TRANSITION_JOURNAL.md"
       - "docs/MLS_CLIENT_PROTOTYPE.md"
       - "docs/VERIFICATION_STRATEGY.md"
       - ".github/workflows/identity-lifecycle-formal.yml"
@@ -22,6 +23,7 @@ on:
       - "docs/ANTI_ROLLBACK_AND_BACKUP_DECISIONS.md"
       - "docs/IDENTITY_AND_DEVICE_ENROLLMENT.md"
       - "docs/PERSISTENT_PROFILE_LIFECYCLE.md"
+      - "docs/MLS_TRANSITION_JOURNAL.md"
       - "docs/MLS_CLIENT_PROTOTYPE.md"
       - "docs/VERIFICATION_STRATEGY.md"
       - ".github/workflows/identity-lifecycle-formal.yml"
@@ -36,7 +38,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Lean 4 identity and profile lifecycle proofs
+    name: Lean 4 identity, profile, and MLS transition proofs
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -69,3 +71,12 @@ jobs:
           lake-check: "false"
           axiom-audit: true
           axiom-audit-root: AnchorContract
+
+      - name: Audit MLS transition journal axioms
+        uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1
+        with:
+          lake-package-directory: formal/identity-lifecycle
+          build: "false"
+          lake-check: "false"
+          axiom-audit: true
+          axiom-audit-root: MlsTransitionLifecycle

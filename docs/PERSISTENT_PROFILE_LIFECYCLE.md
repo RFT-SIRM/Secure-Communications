@@ -106,6 +106,16 @@ If all trusted devices and user-controlled recovery factors are lost, recovery m
 
 Errors must distinguish authentication failure, unsupported format, stale generation, unavailable anchor, and storage/network availability. A transient failure must never downgrade a RecoveryRequired or Unverifiable profile into a normal ready state.
 
+## 7. Per-transition MLS journal model
+
+The [Per-Transition MLS Anchor Journal](MLS_TRANSITION_JOURNAL.md) records the required transaction order for each security-sensitive MLS state change. Its abstract Lean source is [MlsTransitionLifecycle.lean](../formal/identity-lifecycle/MlsTransitionLifecycle.lean).
+
+The model stages the exact next database state, operation journal, and result/outbox evidence before advancing the external anchor. It then requires an authenticated read-back of the exact next generation, publication of the staged database, and only then the release of outbound ciphertext or inbound plaintext. Inbound relay acknowledgement is also gated by publication; the journal is retained until both the application result and required relay acknowledgement have completed.
+
+If the increment outcome is uncertain, startup must not retry blindly. A fresh authenticated read may prove the old generation unchanged (allowing the staged operation to be aborted) or prove the exact next generation (allowing the same operation to resume). Any other value, a missing journal, or missing staged evidence after anchor advancement keeps the profile in RecoveryRequired.
+
+This is a formal protocol model only. The current PersistentMlsClient does not persist this journal, stage a separate database generation, call an anchor provider, gate returned messages/plaintext, or delay relay acknowledgement on an anchor checkpoint. The model's durability flags are assumptions, not proofs of SQLite/fsync/OS-key-store/TPM behavior, and no Rust implementation-refinement proof exists. Runtime integration remains blocked on a platform anchor, cross-process writer lease, durable journal format, crash-injection testing, and refinement review.
+
 ## 7. Formal model
 
 The abstract state machine is in [ProfileLifecycle.lean](../formal/identity-lifecycle/ProfileLifecycle.lean) and is summarized in the [Identity Lifecycle Formal Model](IDENTITY_LIFECYCLE_FORMAL_MODEL.md). It models preparation, anchor advancement, publication, finalization, crash recovery, backup eligibility, and snapshot freshness.

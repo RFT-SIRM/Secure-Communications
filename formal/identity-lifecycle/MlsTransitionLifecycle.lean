@@ -1,0 +1,555 @@
+namespace SecureCommunications.MlsTransitionLifecycle
+
+/-!
+Abstract transaction protocol for security-sensitive MLS state changes.
+
+This model contains no cryptography, SQLite calls, filesystem synchronization,
+TPM commands, or relay implementation. Its durability booleans are evidence
+supplied by lower layers. The model states the ordering obligations those
+layers must satisfy before a result becomes externally visible.
+-/
+
+inductive OperationKind where
+  | outboundApplicationMessage
+  | inboundApplicationMessage
+  | keyPackageCreationOrConsumption
+  | welcomeAcceptance
+  | commitOrProposalApplication
+  | credentialOrProfileKeyChange
+  deriving DecidableEq, Repr
+
+inductive TransactionPhase where
+  | ready
+  | prepared
+  | anchored
+  | published
+  | recoveryRequired
+  deriving DecidableEq, Repr
+
+/-- An inbound relay item must not be acknowledged before its MLS state is durable. -/
+def RelayAcknowledgementRequired : OperationKind → Prop
+  | .inboundApplicationMessage => True
+  | _ => False
+
+/--
+A durable journal binds one operation to one profile and one exact generation
+step. Commitments stand for authenticated digests supplied by an implementation;
+they are not cryptographic constructions in this model.
+-/
+structure TransitionJournal where
+  profileCommitment : Nat
+  operationId : Nat
+  kind : OperationKind
+  fromGeneration : Nat
+  toGeneration : Nat
+  requestCommitment : Nat
+  stagedStateCommitment : Nat
+  resultCommitment : Nat
+  deriving DecidableEq, Repr
+
+/--
+databaseGeneration describes the generation opened from the local database.
+anchorGeneration is the last authenticated value observed from the external
+provider. When anchorAvailable is false, anchorGeneration is only the last
+known value and must not be used for a decision.
+-/
+structure ProfileState where
+  profileCommitment : Nat
+  databaseGeneration : Nat
+  anchorGeneration : Nat
+  anchorAvailable : Bool
+  writerLeaseHeld : Bool
+  phase : TransactionPhase
+  journal : Option TransitionJournal
+  stagedDatabaseDurable : Bool
+  journalDurable : Bool
+  resultDurable : Bool
+  resultReleased : Bool
+  relayAcknowledged : Bool
+  deriving DecidableEq, Repr
+
+def initialState (profileCommitment : Nat) : ProfileState :=
+  { profileCommitment := profileCommitment
+    databaseGeneration := 0
+    anchorGeneration := 0
+    anchorAvailable := true
+    writerLeaseHeld := true
+    phase := .ready
+    journal := none
+    stagedDatabaseDurable := false
+    journalDurable := false
+    resultDurable := false
+    resultReleased := false
+    relayAcknowledged := false }
+
+/-- Only a fully reconciled Ready profile may start another state transition. -/
+def ProfileUsable (state : ProfileState) : Prop :=
+  state.phase = .ready ∧
+  state.anchorAvailable = true ∧
+  state.writerLeaseHeld = true ∧
+  state.databaseGeneration = state.anchorGeneration ∧
+  state.journal = none ∧
+  state.stagedDatabaseDurable = false ∧
+  state.journalDurable = false ∧
+  state.resultDurable = false ∧
+  state.resultReleased = false ∧
+  state.relayAcknowledged = false
+
+/--
+The result is staged durably with the new MLS state. For an inbound message
+this represents protected storage from which plaintext can be released after
+publication; for an outbound message it represents a durable outbox artifact.
+-/
+inductive TransitionStep : ProfileState → ProfileState → Prop where
+  | prepare
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (kind : OperationKind)
+      (operationId requestCommitment stagedStateCommitment resultCommitment : Nat)
+      (isReady : state.phase = .ready)
+      (anchorIsAvailable : state.anchorAvailable = true)
+      (databaseMatchesAnchor : state.databaseGeneration = state.anchorGeneration)
+      (noJournal : state.journal = none)
+      (noStagedDatabase : state.stagedDatabaseDurable = false)
+      (noDurableJournal : state.journalDurable = false)
+      (noDurableResult : state.resultDurable = false)
+      (noReleasedResult : state.resultReleased = false)
+      (noRelayAcknowledgement : state.relayAcknowledged = false)
+      : TransitionStep state
+          { state with
+            phase := .prepared
+            journal := some
+              { profileCommitment := state.profileCommitment
+                operationId := operationId
+                kind := kind
+                fromGeneration := state.anchorGeneration
+                toGeneration := state.anchorGeneration + 1
+                requestCommitment := requestCommitment
+                stagedStateCommitment := stagedStateCommitment
+                resultCommitment := resultCommitment }
+            stagedDatabaseDurable := true
+            journalDurable := true
+            resultDurable := true }
+
+  /--
+  The external monotonic provider advances only after the staged state,
+  operation journal, and result/outbox artifact are durable. The local database
+  and journal phase are not yet published by this step.
+  -/
+  | advanceAnchor
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (entry : TransitionJournal)
+      (isPrepared : state.phase = .prepared)
+      (anchorIsAvailable : state.anchorAvailable = true)
+      (journalMatches : state.journal = some entry)
+      (profileMatches : entry.profileCommitment = state.profileCommitment)
+      (databaseMatchesBase : state.databaseGeneration = entry.fromGeneration)
+      (anchorMatchesBase : state.anchorGeneration = entry.fromGeneration)
+      (nextIsExact : entry.toGeneration = entry.fromGeneration + 1)
+      (stagedDatabaseIsDurable : state.stagedDatabaseDurable = true)
+      (journalIsDurable : state.journalDurable = true)
+      (resultIsDurable : state.resultDurable = true)
+      (resultNotReleased : state.resultReleased = false)
+      (relayNotAcknowledged : state.relayAcknowledged = false)
+      : TransitionStep state
+          { state with anchorGeneration := entry.toGeneration }
+
+  /--
+  Records an authenticated read-back of the exact next anchor generation.
+  This step also models recovery after a crash between the hardware increment
+  and the local journal phase update.
+  -/
+  | recordAnchorAdvance
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (entry : TransitionJournal)
+      (isPrepared : state.phase = .prepared)
+      (anchorIsAvailable : state.anchorAvailable = true)
+      (journalMatches : state.journal = some entry)
+      (profileMatches : entry.profileCommitment = state.profileCommitment)
+      (databaseMatchesBase : state.databaseGeneration = entry.fromGeneration)
+      (anchorMatchesTarget : state.anchorGeneration = entry.toGeneration)
+      (nextIsExact : entry.toGeneration = entry.fromGeneration + 1)
+      (stagedDatabaseIsDurable : state.stagedDatabaseDurable = true)
+      (journalIsDurable : state.journalDurable = true)
+      (resultIsDurable : state.resultDurable = true)
+      (resultNotReleased : state.resultReleased = false)
+      (relayNotAcknowledged : state.relayAcknowledged = false)
+      : TransitionStep state
+          { state with phase := .anchored }
+
+  /-- Publish the staged SQLite state only after the trusted anchor is at target. -/
+  | publish
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (entry : TransitionJournal)
+      (isAnchored : state.phase = .anchored)
+      (anchorIsAvailable : state.anchorAvailable = true)
+      (journalMatches : state.journal = some entry)
+      (profileMatches : entry.profileCommitment = state.profileCommitment)
+      (databaseMatchesBase : state.databaseGeneration = entry.fromGeneration)
+      (anchorMatchesTarget : state.anchorGeneration = entry.toGeneration)
+      (nextIsExact : entry.toGeneration = entry.fromGeneration + 1)
+      (stagedDatabaseIsDurable : state.stagedDatabaseDurable = true)
+      (journalIsDurable : state.journalDurable = true)
+      (resultIsDurable : state.resultDurable = true)
+      (resultNotReleased : state.resultReleased = false)
+      (relayNotAcknowledged : state.relayAcknowledged = false)
+      : TransitionStep state
+          { state with
+            phase := .published
+            databaseGeneration := state.anchorGeneration }
+
+  /-- Release a result only after the database and trusted anchor agree. -/
+  | releaseResult
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (entry : TransitionJournal)
+      (isPublished : state.phase = .published)
+      (anchorIsAvailable : state.anchorAvailable = true)
+      (journalMatches : state.journal = some entry)
+      (profileMatches : entry.profileCommitment = state.profileCommitment)
+      (databaseMatchesTarget : state.databaseGeneration = entry.toGeneration)
+      (anchorMatchesTarget : state.anchorGeneration = entry.toGeneration)
+      (stagedDatabaseIsDurable : state.stagedDatabaseDurable = true)
+      (journalIsDurable : state.journalDurable = true)
+      (resultIsDurable : state.resultDurable = true)
+      (notYetReleased : state.resultReleased = false)
+      : TransitionStep state
+          { state with resultReleased := true }
+
+  /--
+  Relay acknowledgement is allowed only after the inbound MLS state and its
+  recoverable result have been published at the anchored generation.
+  -/
+  | acknowledgeRelay
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (entry : TransitionJournal)
+      (isPublished : state.phase = .published)
+      (isInbound : entry.kind = .inboundApplicationMessage)
+      (anchorIsAvailable : state.anchorAvailable = true)
+      (journalMatches : state.journal = some entry)
+      (profileMatches : entry.profileCommitment = state.profileCommitment)
+      (databaseMatchesTarget : state.databaseGeneration = entry.toGeneration)
+      (anchorMatchesTarget : state.anchorGeneration = entry.toGeneration)
+      (stagedDatabaseIsDurable : state.stagedDatabaseDurable = true)
+      (journalIsDurable : state.journalDurable = true)
+      (resultIsDurable : state.resultDurable = true)
+      (notYetAcknowledged : state.relayAcknowledged = false)
+      : TransitionStep state
+          { state with relayAcknowledged := true }
+
+  /-- Retire the journal only after the result and any required relay ack complete. -/
+  | complete
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (entry : TransitionJournal)
+      (isPublished : state.phase = .published)
+      (anchorIsAvailable : state.anchorAvailable = true)
+      (journalMatches : state.journal = some entry)
+      (profileMatches : entry.profileCommitment = state.profileCommitment)
+      (databaseMatchesTarget : state.databaseGeneration = entry.toGeneration)
+      (anchorMatchesTarget : state.anchorGeneration = entry.toGeneration)
+      (stagedDatabaseIsDurable : state.stagedDatabaseDurable = true)
+      (journalIsDurable : state.journalDurable = true)
+      (resultIsDurable : state.resultDurable = true)
+      (resultWasReleased : state.resultReleased = true)
+      (requiredRelayAckCompleted :
+        RelayAcknowledgementRequired entry.kind → state.relayAcknowledged = true)
+      : TransitionStep state
+          { state with
+            phase := .ready
+            journal := none
+            stagedDatabaseDurable := false
+            journalDurable := false
+            resultDurable := false
+            resultReleased := false
+            relayAcknowledged := false }
+
+  /-- Before anchor advancement, the old database remains authoritative. -/
+  | abortPreparedBeforeAnchor
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (entry : TransitionJournal)
+      (isPrepared : state.phase = .prepared)
+      (anchorIsAvailable : state.anchorAvailable = true)
+      (journalMatches : state.journal = some entry)
+      (profileMatches : entry.profileCommitment = state.profileCommitment)
+      (databaseMatchesBase : state.databaseGeneration = entry.fromGeneration)
+      (anchorUnchanged : state.anchorGeneration = entry.fromGeneration)
+      (nextIsExact : entry.toGeneration = entry.fromGeneration + 1)
+      (resultNotReleased : state.resultReleased = false)
+      (relayNotAcknowledged : state.relayAcknowledged = false)
+      : TransitionStep state
+          { state with
+            phase := .ready
+            journal := none
+            stagedDatabaseDurable := false
+            journalDurable := false
+            resultDurable := false }
+
+  /--
+  An increment response/read-back may be lost after the command executed.
+  The last-known generation is retained only for diagnostics; the anchor is
+  marked unavailable and the profile cannot continue in normal operation.
+  -/
+  | anchorOutcomeUnknown
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (isPrepared : state.phase = .prepared)
+      (anchorWasAvailable : state.anchorAvailable = true)
+      (resultNotReleased : state.resultReleased = false)
+      (relayNotAcknowledged : state.relayAcknowledged = false)
+      : TransitionStep state
+          { state with
+            phase := .recoveryRequired
+            anchorAvailable := false }
+
+  /--
+  After restart, an authenticated read can prove that the uncertain increment
+  did not occur. Only then may the unanchored staged operation be discarded.
+  -/
+  | resolveUnknownUnchanged
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (entry : TransitionJournal)
+      (isRecoveryRequired : state.phase = .recoveryRequired)
+      (anchorIsUnavailable : state.anchorAvailable = false)
+      (journalMatches : state.journal = some entry)
+      (profileMatches : entry.profileCommitment = state.profileCommitment)
+      (databaseMatchesBase : state.databaseGeneration = entry.fromGeneration)
+      (observedGeneration : Nat)
+      (observedUnchanged : observedGeneration = entry.fromGeneration)
+      (nextIsExact : entry.toGeneration = entry.fromGeneration + 1)
+      (resultNotReleased : state.resultReleased = false)
+      (relayNotAcknowledged : state.relayAcknowledged = false)
+      : TransitionStep state
+          { state with
+            phase := .ready
+            anchorAvailable := true
+            anchorGeneration := observedGeneration
+            journal := none
+            stagedDatabaseDurable := false
+            journalDurable := false
+            resultDurable := false }
+
+  /--
+  If a fresh authenticated read proves that the uncertain increment did occur,
+  retain the exact staged transition and continue from the anchored phase.
+  -/
+  | resolveUnknownAdvanced
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (entry : TransitionJournal)
+      (isRecoveryRequired : state.phase = .recoveryRequired)
+      (anchorIsUnavailable : state.anchorAvailable = false)
+      (journalMatches : state.journal = some entry)
+      (profileMatches : entry.profileCommitment = state.profileCommitment)
+      (databaseMatchesBase : state.databaseGeneration = entry.fromGeneration)
+      (observedGeneration : Nat)
+      (observedTarget : observedGeneration = entry.toGeneration)
+      (nextIsExact : entry.toGeneration = entry.fromGeneration + 1)
+      (stagedDatabaseIsDurable : state.stagedDatabaseDurable = true)
+      (journalIsDurable : state.journalDurable = true)
+      (resultIsDurable : state.resultDurable = true)
+      (resultNotReleased : state.resultReleased = false)
+      (relayNotAcknowledged : state.relayAcknowledged = false)
+      : TransitionStep state
+          { state with
+            phase := .anchored
+            anchorAvailable := true
+            anchorGeneration := observedGeneration }
+
+  /--
+  A counter value other than the exact old or next generation is not repaired
+  by guessing. The observed value is recorded, but the profile remains blocked.
+  -/
+  | resolveUnknownUnexpected
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (entry : TransitionJournal)
+      (isRecoveryRequired : state.phase = .recoveryRequired)
+      (anchorIsUnavailable : state.anchorAvailable = false)
+      (journalMatches : state.journal = some entry)
+      (observedGeneration : Nat)
+      (observedUnexpected :
+        observedGeneration ≠ entry.fromGeneration ∧
+        observedGeneration ≠ entry.toGeneration)
+      (resultNotReleased : state.resultReleased = false)
+      (relayNotAcknowledged : state.relayAcknowledged = false)
+      : TransitionStep state
+          { state with
+            anchorAvailable := true
+            anchorGeneration := observedGeneration }
+
+  /--
+  A crash after anchor advancement but before the local phase update is
+  recoverable only while the exact staged DB, journal, and result remain valid.
+  This is the same proof obligation used by the normal recordAnchorAdvance step.
+  -/
+  | resumePreparedAfterAnchorAdvance
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (entry : TransitionJournal)
+      (isPrepared : state.phase = .prepared)
+      (anchorIsAvailable : state.anchorAvailable = true)
+      (journalMatches : state.journal = some entry)
+      (profileMatches : entry.profileCommitment = state.profileCommitment)
+      (databaseMatchesBase : state.databaseGeneration = entry.fromGeneration)
+      (anchorMatchesTarget : state.anchorGeneration = entry.toGeneration)
+      (nextIsExact : entry.toGeneration = entry.fromGeneration + 1)
+      (stagedDatabaseIsDurable : state.stagedDatabaseDurable = true)
+      (journalIsDurable : state.journalDurable = true)
+      (resultIsDurable : state.resultDurable = true)
+      (resultNotReleased : state.resultReleased = false)
+      (relayNotAcknowledged : state.relayAcknowledged = false)
+      : TransitionStep state
+          { state with phase := .anchored }
+
+  /-- Missing staged evidence after anchor advancement is a hard recovery stop. -/
+  | failClosedAnchored
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (entry : TransitionJournal)
+      (isAnchored : state.phase = .anchored)
+      (journalMatches : state.journal = some entry)
+      (anchorMatchesTarget : state.anchorGeneration = entry.toGeneration)
+      (missingEvidence :
+        state.stagedDatabaseDurable = false ∨
+        state.journalDurable = false ∨
+        state.resultDurable = false)
+      (resultNotReleased : state.resultReleased = false)
+      (relayNotAcknowledged : state.relayAcknowledged = false)
+      : TransitionStep state
+          { state with phase := .recoveryRequired }
+
+  /-- An unexpected DB/anchor mismatch with no recoverable journal also blocks startup. -/
+  | failClosedUnjournaledMismatch
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (isReady : state.phase = .ready)
+      (anchorIsAvailable : state.anchorAvailable = true)
+      (noJournal : state.journal = none)
+      (noStagedDatabase : state.stagedDatabaseDurable = false)
+      (noDurableJournal : state.journalDurable = false)
+      (noDurableResult : state.resultDurable = false)
+      (noReleasedResult : state.resultReleased = false)
+      (noRelayAcknowledgement : state.relayAcknowledged = false)
+      (mismatch : state.databaseGeneration ≠ state.anchorGeneration)
+      : TransitionStep state
+          { state with phase := .recoveryRequired }
+
+/- Basic consistency and transition-order theorems. -/
+
+theorem initialState_is_usable (profileCommitment : Nat) :
+    ProfileUsable (initialState profileCommitment) := by
+  simp [ProfileUsable, initialState]
+
+theorem transition_preserves_profile_commitment
+    (state next : ProfileState)
+    (step : TransitionStep state next) :
+    next.profileCommitment = state.profileCommitment := by
+  cases step <;> rfl
+
+theorem transition_preserves_exclusive_writer_lease
+    (state next : ProfileState)
+    (step : TransitionStep state next) :
+    next.writerLeaseHeld = true := by
+  cases step <;> simp_all
+
+theorem preparation_preserves_active_generations
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (stateWasReady : state.phase = .ready)
+    (nextIsPrepared : next.phase = .prepared) :
+    next.databaseGeneration = state.databaseGeneration ∧
+    next.anchorGeneration = state.anchorGeneration := by
+  cases step <;> simp_all
+
+theorem result_release_requires_publication
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (resultReleased : next.resultReleased = true) :
+    next.phase = .published ∧
+    next.databaseGeneration = next.anchorGeneration := by
+  cases step <;> simp_all
+
+theorem relay_acknowledgement_requires_publication
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (acknowledged : next.relayAcknowledged = true) :
+    next.phase = .published ∧
+    next.databaseGeneration = next.anchorGeneration := by
+  cases step <;> simp_all
+
+theorem published_state_matches_anchor
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (published : next.phase = .published) :
+    next.databaseGeneration = next.anchorGeneration := by
+  cases step <;> simp_all
+
+theorem failed_anchor_outcome_is_unavailable
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (unknown : next.anchorAvailable = false) :
+    next.phase = .recoveryRequired := by
+  cases step <;> simp_all
+
+theorem unexpected_anchor_observation_stays_blocked
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (isRecoveryRequired : state.phase = .recoveryRequired)
+    (anchorWasUnavailable : state.anchorAvailable = false)
+    (entry : TransitionJournal)
+    (journalMatches : state.journal = some entry)
+    (observedGeneration : Nat)
+    (nextObservationMatches : next.anchorGeneration = observedGeneration)
+    (unexpected :
+      observedGeneration ≠ entry.fromGeneration ∧
+      observedGeneration ≠ entry.toGeneration) :
+    next.phase = .recoveryRequired ∧
+    next.anchorAvailable = true := by
+  cases step <;> simp_all
+
+theorem completion_or_safe_abort_restores_usable_profile
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (nextIsReady : next.phase = .ready) :
+    ProfileUsable next := by
+  cases step <;> simp_all [ProfileUsable]
+  
+theorem ready_transition_from_prepared_or_recovery_requires_bound_exact_journal
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (sourceCanAbort :
+      state.phase = .prepared ∨ state.phase = .recoveryRequired)
+    (nextIsReady : next.phase = .ready) :
+    ∃ entry, state.journal = some entry ∧
+      entry.profileCommitment = state.profileCommitment ∧
+      entry.toGeneration = entry.fromGeneration + 1 := by
+  cases step <;> simp_all
+
+theorem recovery_required_is_not_usable
+    (state : ProfileState)
+    (isRecoveryRequired : state.phase = .recoveryRequired) :
+    ¬ ProfileUsable state := by
+  intro usable
+  have isReady : state.phase = .ready := usable.1
+  rw [isRecoveryRequired] at isReady
+  cases isReady
+
+theorem inbound_completion_requires_relay_ack
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (stateWasPublished : state.phase = .published)
+    (entry : TransitionJournal)
+    (journalMatches : state.journal = some entry)
+    (isInbound : entry.kind = .inboundApplicationMessage)
+    (isComplete : next.phase = .ready) :
+    state.relayAcknowledged = true := by
+  cases step <;> simp_all [RelayAcknowledgementRequired]
+
+end SecureCommunications.MlsTransitionLifecycle

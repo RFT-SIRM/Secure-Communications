@@ -611,7 +611,7 @@ class RepositoryStructureTests(unittest.TestCase):
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").lower()
         threat_model = (ROOT / "docs" / "THREAT_MODEL.md").read_text(encoding="utf-8").lower()
 
-        self.assertIn('defaultTargets = ["IdentityLifecycle", "ProfileLifecycle", "AnchorContract"]', lakefile)
+        self.assertIn('defaultTargets = ["IdentityLifecycle", "ProfileLifecycle", "AnchorContract", "MlsTransitionLifecycle"]', lakefile)
         for marker in (
             "inductive AnchorBackend",
             "def TrustedMonotonicGeneration",
@@ -656,7 +656,7 @@ class RepositoryStructureTests(unittest.TestCase):
         model_docs = (ROOT / "docs" / "IDENTITY_LIFECYCLE_FORMAL_MODEL.md").read_text(encoding="utf-8").lower()
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").lower()
 
-        self.assertIn('defaultTargets = ["IdentityLifecycle", "ProfileLifecycle", "AnchorContract"]', lakefile)
+        self.assertIn('defaultTargets = ["IdentityLifecycle", "ProfileLifecycle", "AnchorContract", "MlsTransitionLifecycle"]', lakefile)
         for marker in (
             "inductive PrepareRotation",
             "inductive AdvanceRotationAnchor",
@@ -682,6 +682,78 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("profilelifecycle.lean", model_docs)
         self.assertIn("durability booleans are assumptions", model_docs)
         self.assertIn("persistent mls profile lifecycle design", changelog)
+
+    def test_mls_ready_recovery_requires_profile_bound_exact_journal(self) -> None:
+        model = (ROOT / "formal" / "identity-lifecycle" / "MlsTransitionLifecycle.lean").read_text(encoding="utf-8")
+        for transition in ("abortPreparedBeforeAnchor", "resolveUnknownUnchanged"):
+            with self.subTest(transition=transition):
+                start = model.index(f"| {transition}")
+                next_transition = model.find("\n  | ", start + 1)
+                block = model[start:] if next_transition == -1 else model[start:next_transition]
+                self.assertIn("profileMatches : entry.profileCommitment = state.profileCommitment", block)
+                self.assertIn("nextIsExact : entry.toGeneration = entry.fromGeneration + 1", block)
+
+    def test_mls_ready_transition_theorem_requires_bound_exact_journal(self) -> None:
+        model = (ROOT / "formal" / "identity-lifecycle" / "MlsTransitionLifecycle.lean").read_text(encoding="utf-8")
+        theorem_start = model.index("theorem ready_transition_from_prepared_or_recovery_requires_bound_exact_journal")
+        theorem_end = model.find("\n\ntheorem ", theorem_start + 1)
+        theorem = model[theorem_start:] if theorem_end == -1 else model[theorem_start:theorem_end]
+        self.assertIn("state.phase = .prepared ∨ state.phase = .recoveryRequired", theorem)
+        self.assertIn("entry.profileCommitment = state.profileCommitment", theorem)
+        self.assertIn("entry.toGeneration = entry.fromGeneration + 1", theorem)
+
+    def test_mls_transition_journal_model_has_fail_closed_visibility_boundaries(self) -> None:
+        model = (ROOT / "formal" / "identity-lifecycle" / "MlsTransitionLifecycle.lean").read_text(encoding="utf-8")
+        lakefile = (ROOT / "formal" / "identity-lifecycle" / "lakefile.toml").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github" / "workflows" / "identity-lifecycle-formal.yml").read_text(encoding="utf-8")
+        ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        release_workflow = (ROOT / ".github" / "workflows" / "release-assets.yml").read_text(encoding="utf-8")
+        journal = (ROOT / "docs" / "MLS_TRANSITION_JOURNAL.md").read_text(encoding="utf-8").lower()
+        profile_design = (ROOT / "docs" / "PERSISTENT_PROFILE_LIFECYCLE.md").read_text(encoding="utf-8").lower()
+        model_docs = (ROOT / "docs" / "IDENTITY_LIFECYCLE_FORMAL_MODEL.md").read_text(encoding="utf-8").lower()
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").lower()
+
+        self.assertIn(
+            'defaultTargets = ["IdentityLifecycle", "ProfileLifecycle", "AnchorContract", "MlsTransitionLifecycle"]',
+            lakefile,
+        )
+        for marker in (
+            "inductive TransitionStep",
+            "writerLeaseHeld : Bool",
+            "transition_preserves_exclusive_writer_lease",
+            "| prepare",
+            "| advanceAnchor",
+            "| recordAnchorAdvance",
+            "| publish",
+            "| releaseResult",
+            "| acknowledgeRelay",
+            "| complete",
+            "| anchorOutcomeUnknown",
+            "| resolveUnknownUnchanged",
+            "| resolveUnknownAdvanced",
+            "| resolveUnknownUnexpected",
+            "| resumePreparedAfterAnchorAdvance",
+            "| failClosedAnchored",
+            "result_release_requires_publication",
+            "relay_acknowledgement_requires_publication",
+            "failed_anchor_outcome_is_unavailable",
+            "recovery_required_is_not_usable",
+            "inbound_completion_requires_relay_ack",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, model)
+        self.assertNotRegex(model, r"\b(?:sorry|admit|axiom)\b")
+        self.assertIn("axiom-audit-root: MlsTransitionLifecycle", workflow)
+        self.assertIn('"docs/MLS_TRANSITION_JOURNAL.md"', workflow)
+        self.assertIn('"docs/MLS_TRANSITION_JOURNAL.md"', ci)
+        self.assertIn('"formal/identity-lifecycle/MlsTransitionLifecycle.lean"', ci)
+        self.assertIn('"docs/MLS_TRANSITION_JOURNAL.md"', release_workflow)
+        self.assertIn('"formal/identity-lifecycle/MlsTransitionLifecycle.lean"', release_workflow)
+        self.assertIn("does not persist this journal", profile_design)
+        self.assertIn("recoveryrequired", journal)
+        self.assertIn("older database must never be opened as current", journal)
+        self.assertIn("it is not a proof that the existing rust client refines the model", model_docs)
+        self.assertIn("abstract per-transition mls anchor-journal model", changelog)
 
 if __name__ == "__main__":
     unittest.main()
