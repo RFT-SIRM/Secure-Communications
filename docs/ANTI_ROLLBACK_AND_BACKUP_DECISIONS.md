@@ -53,6 +53,13 @@ Strict mode has an explicit availability cost: if neither a TPM anchor nor an au
 
 The existing relay is not a suitable witness. It is a single-node transport service, is controlled by a different trust boundary, and its own database/snapshots can be restored. The witness service must have separate signing keys, administration, storage, and recovery policy.
 
+### Experimental Linux transport boundary
+
+An optional Linux-only TSS-ESAPI 7.7.0 transport and a simulator integration test are now tracked in [Linux TPM 2.0 NV Counter Prototype](TPM2_ANCHOR_PROTOTYPE.md). The transport only attaches to a pre-provisioned, initialized counter with a pinned NV Name, SHA-256 Name algorithm, eight-byte size, synchronous NV persistence, and index-authenticated read/write attributes. It does not provision an index and is not connected to MLS persistence.
+
+The TPM Name binds the NV public area, not the physical TPM. The transport does not verify an EK certificate, TPM quote, manufacturer identity, or remote attestation; a caller must independently authenticate the TCTI endpoint and bind the TPM identity to the profile. A single TSS context serializes its own commands, but it does not exclude other processes or other TPM clients. A single authorized writer and a durable profile journal remain external requirements. Windows TBS and the remote witness remain unimplemented.
+
+
 ## 3. Backup envelope assessment
 
 The current interoperable candidate is the age file format, using the age-encryption.org/v1 wire format and a pinned implementation that supports the exact recipient type selected for the project. This is a **candidate for evaluation, not an approved product backup profile**.
