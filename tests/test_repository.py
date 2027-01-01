@@ -688,7 +688,7 @@ class RepositoryStructureTests(unittest.TestCase):
         for transition in ("abortPreparedBeforeAnchor", "resolveUnknownUnchanged"):
             with self.subTest(transition=transition):
                 start = model.index(f"| {transition}")
-                next_transition = model.find("\\n  | ", start + 1)
+                next_transition = model.find("\n  | ", start + 1)
                 block = model[start:] if next_transition == -1 else model[start:next_transition]
                 self.assertIn("profileMatches : entry.profileCommitment = state.profileCommitment", block)
                 self.assertIn("nextIsExact : entry.toGeneration = entry.fromGeneration + 1", block)
