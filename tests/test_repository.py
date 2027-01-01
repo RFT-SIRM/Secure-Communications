@@ -463,7 +463,7 @@ class RepositoryStructureTests(unittest.TestCase):
             with self.subTest(source_path=source_path):
                 self.assertIn(f'"{source_path}"', repository_ci)
                 self.assertIn(f'"{source_path}"', release_workflow)
-        self.assertIn("linux-only tss-esapi transport", decisions)
+        self.assertIn("linux-only tss-esapi 7.7.0 transport", decisions)
         self.assertIn("does not attest the physical tpm", threat_model)
         self.assertIn("experimental, optional linux tss-esapi transport", changelog)
         self.assertIn("docs/TPM2_ANCHOR_PROTOTYPE.md", readme)
