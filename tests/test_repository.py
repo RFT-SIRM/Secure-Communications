@@ -391,6 +391,83 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("sirm_mls_storage_key_hex", docs)
         self.assertIn("not part of the v0.2.0 archive", passport)
 
+
+    def test_linux_tpm_anchor_transport_is_optional_and_fail_closed(self) -> None:
+        package = tomllib.loads(
+            (ROOT / "crates" / "sirm-mls-client" / "Cargo.toml").read_text(encoding="utf-8")
+        )
+        lib = (ROOT / "crates" / "sirm-mls-client" / "src" / "lib.rs").read_text(encoding="utf-8")
+        anchor = (ROOT / "crates" / "sirm-mls-client" / "src" / "anchor.rs").read_text(encoding="utf-8")
+        tpm_source = (ROOT / "crates" / "sirm-mls-client" / "src" / "anchor" / "tpm2_linux.rs").read_text(encoding="utf-8")
+        tpm_tests = (ROOT / "crates" / "sirm-mls-client" / "tests" / "tpm2_linux.rs").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github" / "workflows" / "mls-client.yml").read_text(encoding="utf-8")
+        repository_ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        release_workflow = (ROOT / ".github" / "workflows" / "release-assets.yml").read_text(encoding="utf-8")
+        prototype = (ROOT / "docs" / "TPM2_ANCHOR_PROTOTYPE.md").read_text(encoding="utf-8").lower()
+        decisions = (ROOT / "docs" / "ANTI_ROLLBACK_AND_BACKUP_DECISIONS.md").read_text(encoding="utf-8").lower()
+        threat_model = (ROOT / "docs" / "THREAT_MODEL.md").read_text(encoding="utf-8").lower()
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").lower()
+        readme = README.read_text(encoding="utf-8")
+
+        self.assertIn("tpm2-tss-linux", package["features"])
+        self.assertEqual(package["features"]["tpm2-tss-linux"], ["dep:tss-esapi"])
+        linux_dependencies = package["target"]['cfg(target_os = "linux")']["dependencies"]
+        self.assertEqual(linux_dependencies["tss-esapi"]["version"], "=7.7.0")
+        self.assertTrue(linux_dependencies["tss-esapi"]["optional"])
+        self.assertIn("pub mod anchor;", lib)
+        self.assertIn(
+            '#[cfg(all(target_os = "linux", feature = "tpm2-tss-linux"))]',
+            anchor,
+        )
+        for marker in (
+            "pub trait NvCounterTransport",
+            "pub enum AnchorError",
+            "OutcomeUnknown",
+            "GenerationMismatch",
+            "advance_exactly_one",
+            "checked_add(1)",
+        ):
+            with self.subTest(anchor_marker=marker):
+                self.assertIn(marker, anchor)
+        for marker in (
+            "nv_read_public",
+            "NvIndexType::Counter",
+            "HashingAlgorithm::Sha256",
+            "attributes.orderly()",
+            "attributes.written()",
+            "attributes.auth_read()",
+            "attributes.auth_write()",
+            "NvAuth::NvIndex",
+            "nv_increment",
+            "connect_from_environment",
+        ):
+            with self.subTest(tpm_marker=marker):
+                self.assertIn(marker, tpm_source)
+        self.assertNotIn(".nv_define_space(", tpm_source)
+        self.assertNotIn(".nv_undefine_space(", tpm_source)
+        self.assertIn("NV Name", prototype)
+        self.assertIn("does not verify an ek certificate", prototype)
+        self.assertIn("not connected to persistentmlsclient", prototype)
+        self.assertIn("outcomeunknown", prototype)
+        self.assertIn("swtpm", tpm_tests.lower())
+        self.assertIn("advance_exactly_one", tpm_tests)
+        self.assertIn("tpm2-linux:", workflow)
+        self.assertIn("libtss2-dev", workflow)
+        self.assertIn("tpm2_nvdefine", workflow)
+        self.assertIn("cargo test -p sirm-mls-client --features tpm2-tss-linux --test tpm2_linux", workflow)
+        for source_path in (
+            "crates/sirm-mls-client/src/anchor.rs",
+            "crates/sirm-mls-client/src/anchor/tpm2_linux.rs",
+            "crates/sirm-mls-client/tests/tpm2_linux.rs",
+        ):
+            with self.subTest(source_path=source_path):
+                self.assertIn(f'"{source_path}"', repository_ci)
+                self.assertIn(f'"{source_path}"', release_workflow)
+        self.assertIn("linux tss-esapi transport", decisions)
+        self.assertIn("does not authenticate the physical tpm", threat_model)
+        self.assertIn("experimental, optional linux tss-esapi transport", changelog)
+        self.assertIn("docs/TPM2_ANCHOR_PROTOTYPE.md", readme)
+
     def test_mls_credential_pinning_binds_identity_label_to_signature_key(self) -> None:
         source = (ROOT / "crates" / "sirm-mls-client" / "src" / "lib.rs").read_text(encoding="utf-8")
         unit_tests = (ROOT / "crates" / "sirm-mls-client" / "tests" / "two_party.rs").read_text(encoding="utf-8")
