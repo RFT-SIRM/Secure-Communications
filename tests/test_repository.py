@@ -446,7 +446,7 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertNotIn(".nv_define_space(", tpm_source)
         self.assertNotIn(".nv_undefine_space(", tpm_source)
         self.assertIn("nv name", prototype)
-        self.assertIn("does not verify an ek certificate", prototype)
+        self.assertIn("does not verify an endorsement key certificate", prototype)
         self.assertIn("not connected to persistentmlsclient", prototype)
         self.assertIn("outcomeunknown", prototype)
         self.assertIn("swtpm", tpm_tests.lower())
