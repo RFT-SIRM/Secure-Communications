@@ -165,64 +165,66 @@ using the same identifier is a conflict. After acknowledgement and completion,
 the retained tombstone returns an already-completed disposition and prevents
 re-execution without redelivering retired plaintext/ciphertext.
 -/
-def retryDisposition
+noncomputable def retryDisposition
     (state : ProfileState)
     (operationId : Nat)
     (kind : OperationKind)
-    (requestCommitment : Nat) : RetryDisposition :=
-  if state.completedLedgerDurable then
-    if CompletedOperationIdsUnique state then
-      match state.journal with
-      | some journal =>
-          if journal.operationId = operationId then
-            if journal.kind = kind then
-              if journal.requestCommitment = requestCommitment then
-                if state.phase = .recoveryRequired then
-                  .recoveryRequired
-                else if state.phase = .published then
-                  if state.anchorAvailable then
-                    if state.databaseGeneration = state.anchorGeneration then
-                      if state.resultDurable then
-                        if journal.kind = .inboundApplicationMessage then
-                          if state.applicationAcknowledged then .resumePending
-                          else .returnPublishedResult
-                        else if journal.kind = .outboundApplicationMessage then
-                          if state.relayDeliveryAcknowledged then .resumePending
-                          else .returnPublishedResult
+    (requestCommitment : Nat) : RetryDisposition := by
+  classical
+  exact
+    if state.completedLedgerDurable then
+      if CompletedOperationIdsUnique state then
+        match state.journal with
+        | some journal =>
+            if journal.operationId = operationId then
+              if journal.kind = kind then
+                if journal.requestCommitment = requestCommitment then
+                  if state.phase = .recoveryRequired then
+                    .recoveryRequired
+                  else if state.phase = .published then
+                    if state.anchorAvailable then
+                      if state.databaseGeneration = state.anchorGeneration then
+                        if state.resultDurable then
+                          if journal.kind = .inboundApplicationMessage then
+                            if state.applicationAcknowledged then .resumePending
+                            else .returnPublishedResult
+                          else if journal.kind = .outboundApplicationMessage then
+                            if state.relayDeliveryAcknowledged then .resumePending
+                            else .returnPublishedResult
+                          else
+                            .returnPublishedResult
                         else
-                          .returnPublishedResult
+                          .recoveryRequired
                       else
                         .recoveryRequired
                     else
                       .recoveryRequired
                   else
-                    .recoveryRequired
+                    .resumePending
                 else
-                  .resumePending
+                  .rejectConflict
               else
                 .rejectConflict
             else
-              .rejectConflict
-          else
-            .blockedByPendingOperation
-      | none =>
-          if state.phase = .ready then
-            match findCompletedOperation state.completedOperations operationId with
-            | none => .executeNew
-            | some completed =>
-                if completed.kind = kind then
-                  if completed.requestCommitment = requestCommitment then
-                    .alreadyCompleted
+              .blockedByPendingOperation
+        | none =>
+            if state.phase = .ready then
+              match findCompletedOperation state.completedOperations operationId with
+              | none => .executeNew
+              | some completed =>
+                  if completed.kind = kind then
+                    if completed.requestCommitment = requestCommitment then
+                      .alreadyCompleted
+                    else
+                      .rejectConflict
                   else
                     .rejectConflict
-                else
-                  .rejectConflict
-          else
-            .recoveryRequired
+            else
+              .recoveryRequired
+      else
+        .recoveryRequired
     else
       .recoveryRequired
-  else
-    .recoveryRequired
 
 /--
 The result is staged durably with the new MLS state. For an inbound message
@@ -722,9 +724,10 @@ theorem unexpected_anchor_observation_stays_blocked
 theorem completion_or_safe_abort_restores_usable_profile
     (state next : ProfileState)
     (step : TransitionStep state next)
+    (ledgerIdsWereUnique : CompletedOperationIdsUnique state)
     (nextIsReady : next.phase = .ready) :
     ProfileUsable next := by
-  cases step <;> simp_all [ProfileUsable]
+  cases step <;> simp_all [ProfileUsable, CompletedOperationIdsUnique, List.nodup_cons]
   
 theorem ready_transition_from_prepared_or_recovery_requires_bound_exact_journal
     (state next : ProfileState)
