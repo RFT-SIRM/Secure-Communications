@@ -162,12 +162,6 @@ impl LinuxTpm2NvCounter {
                 "TPM NV counter is read-locked or write-locked",
             ));
         }
-        if attributes.clear_stclear() {
-            return Err(Tpm2TransportError::new(
-                "TPM NV counter has TPMA_NV_CLEAR_STCLEAR set",
-            ));
-        }
-
         let protected_auth = Zeroizing::new(index_auth.to_vec());
         let auth = Auth::try_from(protected_auth.as_slice()).map_err(|error| {
             Tpm2TransportError::new(format!("construct TPM NV authorization value: {error}"))
