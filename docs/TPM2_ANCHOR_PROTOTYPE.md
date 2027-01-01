@@ -51,9 +51,17 @@ The lower-level TPM command is still a non-transactional hardware operation. The
 
 Provisioning is deliberately outside application startup. The CI job provisions an isolated software TPM counter before invoking the Rust test. For a manually managed development TPM, the public attributes must be reviewed and provisioned under an explicit administrative procedure. Do not copy simulator handles, authorization values, or Names into a real profile.
 
-The test index uses SHA-256, eight bytes, the counter index type, index-authenticated read and write, and synchronous NV persistence. The first NV_Increment marks a newly defined counter as written; the application refuses an index whose WRITTEN bit is still clear.
+The test index uses SHA-256, eight bytes, the counter index type, index-authenticated read and write, and synchronous NV persistence. The first NV_Increment marks a newly defined counter as written; the application refuses an index whose WRITTEN bit is still clear. The CI integration then saves the generation and Name, deletes and recreates the same NV public area, performs its first increment, and verifies that the Name is unchanged and the new counter value is greater than the previous value on that same simulator TPM.
 
-A TPM clear, reset, owner-controlled undefine/redefine, hardware replacement, or loss of the independently pinned TPM identity makes the anchor Unverifiable. Do not define a replacement counter and continue from the database generation. Recovery requires a separate authorized re-enrollment or account-recovery procedure.
+### Same-TPM counter deletion and recreation
+
+TCG TPM Library Part 1, Revision 01.83 (January 25, 2024), section 37.2.6.3, specifies that the first increment of a newly defined NV counter with a given Name must produce a value greater than any value previously held by a counter with that Name over the lifetime of that TPM. TCG Note 4 explicitly says that a counter with a particular Name cannot be rolled back by deleting it and redefining it. Note 6 describes the high-water/phantom-counter mechanism used to preserve the maximum value of deleted counters. See the [published TCG specification, page 229](https://trustedcomputinggroup.org/wp-content/uploads/TPM-2.0-1.83-Part-1-Architecture.pdf#page=263).
+
+Therefore, deleting and redefining the same NV public area on the same conforming TPM is not, by itself, a same-Name rollback. The first increment after recreation advances beyond the prior high-water mark. The client must still treat a missing index as unavailable and must never provision it automatically. If an administrator externally recreates it, the observed generation will be ahead of the profile journal; the client must enter RecoveryRequired unless an authorized recovery procedure can reconcile the exact transition. It must not treat a newer counter value as proof that an old database is current.
+
+This lifetime guarantee is scoped to the same physical TPM. A replacement TPM can expose an NV index with the same public Name but have an unrelated counter history. The TPM Name does not attest physical device identity. A hardware replacement, changed TPM endpoint, loss of the independently pinned TPM identity, or an unverified reset/reprovisioning event therefore requires the separate TPM identity/re-enrollment procedure. Do not silently attach a profile to a different TPM merely because the NV Name matches.
+
+The transport deliberately does not reject TPMA_NV_CLEAR_STCLEAR: TCG Rev. 1.83 says this attribute has no effect on a Counter NV Index and may be SET or CLEAR. The strict profile instead requires TPMA_NV_ORDERLY CLEAR, because only that provides immediate NV persistence on each increment.
 
 ## References
 
@@ -69,10 +77,11 @@ The swtpm integration job checks:
 - rejection of a mismatched pinned NV Name;
 - exact one-step NV_Increment;
 - read-back through the original context;
-- read-back through a second TSS context.
+- read-back through a second TSS context;
+- deletion/redefinition of the same NV index with the same Name and the TCG-required higher first value.
 
 The generic fake-transport tests separately cover rejected commands, lost responses, read-back failure, unexpected jumps, mismatch before increment, acknowledged-but-not-advanced responses, and generation overflow.
 
-swtpm verifies the TSS command path and adapter logic. It does not establish hardware-backed monotonicity, resistance to TPM reset/clear, NV endurance, physical TPM identity, realistic command latency, firmware behavior, vTPM isolation, or production performance. Those require testing on the supported TPM implementations before any deployment or security claim.
+swtpm verifies the TSS command path and adapter logic. It does not establish physical hardware conformance to the TCG lifetime counter guarantee, NV endurance, physical TPM identity, realistic command latency, firmware behavior, vTPM isolation, or production performance. Those require testing on the supported TPM implementations before any deployment or security claim.
 
 No Linux TPM transport result is currently part of the published v0.2.0 release. No backup, restore, profile-key rotation, or per-MLS-state integration is implemented here.
