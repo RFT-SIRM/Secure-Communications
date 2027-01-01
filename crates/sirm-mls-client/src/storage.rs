@@ -114,11 +114,7 @@ impl SqliteMlsProvider {
         Self::open_locked(data_directory, &storage_key, lock_file)
     }
 
-    fn open_locked(
-        data_directory: &Path,
-        storage_key: &[u8; 32],
-        lock_file: File,
-    ) -> Result<Self> {
+    fn open_locked(data_directory: &Path, storage_key: &[u8; 32], lock_file: File) -> Result<Self> {
         let database_path = data_directory.join("mls-state.sqlite3");
         let new_database = prepare_private_file(&database_path).map_err(MlsClientError::new)?;
 
@@ -328,8 +324,7 @@ fn profile_database_exists(data_directory: &Path) -> Result<bool> {
 }
 
 fn profile_keyring_account(data_directory: &Path, identity: &[u8]) -> Result<String> {
-    let canonical_directory =
-        fs::canonicalize(data_directory).map_err(MlsClientError::new)?;
+    let canonical_directory = fs::canonicalize(data_directory).map_err(MlsClientError::new)?;
     let path_bytes = canonical_directory.as_os_str().as_encoded_bytes();
 
     let mut digest = Sha256::new();
@@ -557,16 +552,13 @@ mod tests {
 
     impl ProfileKeyStore for FakeProfileKeyStore {
         fn get_secret(&self, account: &str) -> Result<Option<Zeroizing<Vec<u8>>>> {
-            Ok(self
-                .0
-                .borrow()
-                .get(account)
-                .cloned()
-                .map(Zeroizing::new))
+            Ok(self.0.borrow().get(account).cloned().map(Zeroizing::new))
         }
 
         fn set_secret(&self, account: &str, secret: &[u8]) -> Result<()> {
-            self.0.borrow_mut().insert(account.to_owned(), secret.to_vec());
+            self.0
+                .borrow_mut()
+                .insert(account.to_owned(), secret.to_vec());
             Ok(())
         }
     }
@@ -594,7 +586,10 @@ mod tests {
     #[test]
     fn malformed_saved_key_is_rejected_without_overwriting_it() {
         let store = FakeProfileKeyStore::default();
-        store.0.borrow_mut().insert("bad-profile".to_owned(), vec![7; 31]);
+        store
+            .0
+            .borrow_mut()
+            .insert("bad-profile".to_owned(), vec![7; 31]);
 
         assert!(load_or_create_profile_key(&store, "bad-profile", false).is_err());
         assert_eq!(store.0.borrow().get("bad-profile").unwrap(), &vec![7; 31]);
