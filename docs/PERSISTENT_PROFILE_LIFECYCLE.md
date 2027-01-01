@@ -12,6 +12,8 @@ The current PersistentMlsClient::open uses a random 256-bit profile key stored i
 
 The SQLite database is encrypted and page-authenticated by SQLCipher. MLS state and client metadata are committed through the same SQLite connection and transaction. WAL mode is enabled, and persistent-profile tests cover restart/replay, database encryption, profile locking, POSIX file modes, and the fake key-store lifecycle.
 
+The profile metadata is schema version 2 and includes a local 64-bit `state_generation` counter. Each committed persistent MLS transaction advances that counter in the same SQLite transaction as the OpenMLS mutation; a rolled-back transaction leaves it unchanged. Existing schema-v1 metadata is migrated atomically to schema v2 with generation zero while preserving the stored identity, signing key, and group identifier. This is local bookkeeping only: the generation resides inside SQLCipher and rolls back with an older valid database snapshot, so it is not an anti-rollback anchor.
+
 These controls do **not** implement rotation, backup, restore, rollback detection, or key recovery. The OS keyring adapter in the current prototype exposes get/set operations only; there is no delete/replace lifecycle API. Path-derived keyring account naming means moving the profile directory changes the account name and needs an explicit migration. SQLCipher page authentication verifies page integrity, not freshness: restoring an older internally valid database is not detected.
 
 ## 2. Security objectives
