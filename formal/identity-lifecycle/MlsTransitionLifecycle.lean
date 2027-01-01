@@ -650,7 +650,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
 
 theorem initialState_is_usable (profileCommitment : Nat) :
     ProfileUsable (initialState profileCommitment) := by
-  simp [ProfileUsable, initialState]
+  simp [ProfileUsable, CompletedOperationIdsUnique, initialState]
 
 theorem transition_preserves_profile_commitment
     (state next : ProfileState)
