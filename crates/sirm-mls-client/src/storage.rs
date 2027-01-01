@@ -53,7 +53,7 @@ impl Codec for SqliteJsonCodec {
     }
 }
 
-/// Client metadata stored inside the SQLCipher-encrypted database.
+/// Current client metadata stored inside the SQLCipher-encrypted database.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ClientMetadata {
@@ -61,7 +61,26 @@ pub(crate) struct ClientMetadata {
     pub(crate) identity: Vec<u8>,
     pub(crate) signing_public_key: Vec<u8>,
     pub(crate) group_id: Option<Vec<u8>>,
+    /// Local committed-state counter. This value is protected by SQLCipher but
+    /// is not an independent monotonic anchor and rolls back with the database.
+    pub(crate) state_generation: u64,
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClientMetadataV1 {
+    schema_version: u32,
+    identity: Vec<u8>,
+    signing_public_key: Vec<u8>,
+    group_id: Option<Vec<u8>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ClientMetadataVersion {
+    schema_version: u32,
+}
+
+pub(crate) const PROFILE_METADATA_SCHEMA: u32 = 2;
 
 /// SQLite-backed provider that shares one connection with OpenMLS operations.
 ///
@@ -210,35 +229,13 @@ impl SqliteMlsProvider {
     }
 
     pub(crate) fn load_metadata(&self) -> Result<Option<ClientMetadata>> {
-        let payload = match self.connection.query_row(
-            &format!("SELECT payload FROM {METADATA_TABLE} WHERE singleton = 1"),
-            [],
-            |row| row.get::<_, Vec<u8>>(0),
-        ) {
-            Ok(payload) => payload,
-            Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(None),
-            Err(error) => return Err(MlsClientError::new(error)),
-        };
+        load_client_metadata(&self.connection)
+    }
 
-        if payload.len() > MAX_METADATA_BYTES {
-            return Err(MlsClientError::new(
-                "MLS profile metadata exceeds its size limit",
-            ));
-        }
-        let metadata: ClientMetadata =
-            serde_json::from_slice(&payload).map_err(MlsClientError::new)?;
-        if metadata.schema_version != 1 {
-            return Err(MlsClientError::new(
-                "unsupported MLS client metadata schema version",
-            ));
-        }
-        if metadata.identity.is_empty()
-            || metadata.identity.len() > 128
-            || metadata.signing_public_key.len() != 32
-        {
-            return Err(MlsClientError::new("invalid MLS client profile metadata"));
-        }
-        Ok(Some(metadata))
+    pub(crate) fn state_generation(&self) -> Result<u64> {
+        self.load_metadata()?
+            .map(|metadata| metadata.state_generation)
+            .ok_or_else(|| MlsClientError::new("MLS profile metadata is missing"))
     }
 }
 
@@ -498,17 +495,97 @@ fn validate_private_file_metadata(metadata: &fs::Metadata) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn store_client_metadata(
-    connection: &Connection,
-    metadata: &ClientMetadata,
-) -> Result<()> {
-    if metadata.schema_version != 1
+fn validate_client_metadata(metadata: &ClientMetadata) -> Result<()> {
+    if metadata.schema_version != PROFILE_METADATA_SCHEMA
         || metadata.identity.is_empty()
         || metadata.identity.len() > 128
         || metadata.signing_public_key.len() != 32
     {
         return Err(MlsClientError::new("invalid MLS client profile metadata"));
     }
+    Ok(())
+}
+
+pub(crate) fn load_client_metadata(connection: &Connection) -> Result<Option<ClientMetadata>> {
+    let payload = match connection.query_row(
+        &format!("SELECT payload FROM {METADATA_TABLE} WHERE singleton = 1"),
+        [],
+        |row| row.get::<_, Vec<u8>>(0),
+    ) {
+        Ok(payload) => payload,
+        Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(None),
+        Err(error) => return Err(MlsClientError::new(error)),
+    };
+
+    if payload.len() > MAX_METADATA_BYTES {
+        return Err(MlsClientError::new(
+            "MLS profile metadata exceeds its size limit",
+        ));
+    }
+
+    let version: ClientMetadataVersion =
+        serde_json::from_slice(&payload).map_err(MlsClientError::new)?;
+    let metadata = match version.schema_version {
+        1 => {
+            let legacy: ClientMetadataV1 =
+                serde_json::from_slice(&payload).map_err(MlsClientError::new)?;
+            if legacy.schema_version != 1 {
+                return Err(MlsClientError::new(
+                    "invalid legacy MLS client profile metadata version",
+                ));
+            }
+            let migrated = ClientMetadata {
+                schema_version: PROFILE_METADATA_SCHEMA,
+                identity: legacy.identity,
+                signing_public_key: legacy.signing_public_key,
+                group_id: legacy.group_id,
+                state_generation: 0,
+            };
+            validate_client_metadata(&migrated)?;
+            // One SQL UPDATE/UPSERT atomically migrates the metadata row. This
+            // creates a local counter baseline only; it does not authenticate
+            // the database's freshness against an external source.
+            store_client_metadata(connection, &migrated)?;
+            migrated
+        }
+        PROFILE_METADATA_SCHEMA => {
+            let metadata: ClientMetadata =
+                serde_json::from_slice(&payload).map_err(MlsClientError::new)?;
+            validate_client_metadata(&metadata)?;
+            metadata
+        }
+        _ => {
+            return Err(MlsClientError::new(
+                "unsupported MLS client metadata schema version",
+            ));
+        }
+    };
+
+    Ok(Some(metadata))
+}
+
+/// Advance the SQLCipher-protected local generation in the caller's transaction.
+///
+/// This is a bookkeeping prerequisite for a future external anchor. It is not
+/// rollback-resistant: restoring an older valid SQLCipher snapshot restores the
+/// older generation along with the rest of the database.
+pub(crate) fn advance_profile_generation(connection: &Connection) -> Result<u64> {
+    let mut metadata = load_client_metadata(connection)?
+        .ok_or_else(|| MlsClientError::new("MLS profile metadata is missing"))?;
+    let next_generation = metadata
+        .state_generation
+        .checked_add(1)
+        .ok_or_else(|| MlsClientError::new("MLS profile local generation is exhausted"))?;
+    metadata.state_generation = next_generation;
+    store_client_metadata(connection, &metadata)?;
+    Ok(next_generation)
+}
+
+pub(crate) fn store_client_metadata(
+    connection: &Connection,
+    metadata: &ClientMetadata,
+) -> Result<()> {
+    validate_client_metadata(metadata)?;
 
     let payload = serde_json::to_vec(metadata).map_err(MlsClientError::new)?;
     if payload.len() > MAX_METADATA_BYTES {

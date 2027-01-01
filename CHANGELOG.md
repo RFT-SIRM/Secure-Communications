@@ -4,6 +4,8 @@ All notable project changes are recorded here. Dates use ISO 8601.
 
 ## [Unreleased]
 
+- Added a SQLCipher-protected local MLS profile generation counter, advanced atomically with committed persistent MLS transactions; added schema-v1 to schema-v2 metadata migration and restart/rollback regression tests. The counter remains inside the database and is not an independent anti-rollback anchor.
+
 - Added an experimental, optional Linux TSS-ESAPI transport for pre-provisioned TPM 2.0 NV counters, a read/compare/increment/read-back protocol, failure-resolution tests, and an isolated swtpm CI job. The simulator test also checks the TCG same-Name counter high-water guarantee after index deletion/redefinition; the transport is not wired into MLS persistence and does not attest physical TPM identity.
 
 - Added an anti-rollback anchor and backup-format decision record plus an abstract Lean 4 provider contract; TPM and remote-witness backends remain unimplemented, age is only a candidate, and cross-device profile restore remains blocked by device-enrollment authorization.

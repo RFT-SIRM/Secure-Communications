@@ -17,7 +17,10 @@ pub mod relay;
 pub mod storage;
 pub use storage::{SqliteJsonCodec, SqliteMlsProvider};
 
-use crate::storage::{store_client_metadata, ClientMetadata};
+use crate::storage::{
+    advance_profile_generation, load_client_metadata, store_client_metadata, ClientMetadata,
+    PROFILE_METADATA_SCHEMA,
+};
 
 /// The classical RFC 9420 mandatory-to-implement X25519 ciphersuite.
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
@@ -30,7 +33,6 @@ pub const MAX_MLS_MESSAGE_BYTES: usize = 256 * 1024;
 pub const MAX_APPLICATION_MESSAGE_BYTES: usize = 128 * 1024;
 
 const MAX_IDENTITY_BYTES: usize = 128;
-const PROFILE_METADATA_SCHEMA: u32 = 1;
 
 /// Error returned by the experimental MLS client boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,6 +205,15 @@ impl PersistentMlsClient {
         validate_identity_label(identity)?;
         let provider = SqliteMlsProvider::open(data_directory.as_ref(), storage_key)?;
         Self::open_from_provider(provider, identity)
+    }
+
+    /// Return the SQLCipher-protected local MLS state counter.
+    ///
+    /// This is a diagnostic/local ordering value only. It is stored inside the
+    /// profile database and rolls back with an older valid snapshot; it is not
+    /// an anti-rollback guarantee or a substitute for an independent anchor.
+    pub fn local_state_generation(&self) -> Result<u64> {
+        self.provider.state_generation()
     }
 
     fn open_from_provider(provider: SqliteMlsProvider, identity: &[u8]) -> Result<Self> {
@@ -562,7 +573,12 @@ where
             .unchecked_transaction()
             .map_err(MlsClientError::new)?;
 
-        match operation() {
+        let operation_result = operation().and_then(|value| {
+            advance_profile_generation(connection.as_ref())?;
+            Ok(value)
+        });
+
+        match operation_result {
             Ok(value) => {
                 transaction.commit().map_err(MlsClientError::new)?;
                 Ok(value)
@@ -600,7 +616,13 @@ where
             .take()
             .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?;
 
-        match operation(&mut group, &self.provider, &self.signature_keys) {
+        let operation_result = operation(&mut group, &self.provider, &self.signature_keys)
+            .and_then(|value| {
+                advance_profile_generation(connection.as_ref())?;
+                Ok(value)
+            });
+
+        match operation_result {
             Ok(value) => match transaction.commit() {
                 Ok(()) => {
                     self.group = Some(group);
@@ -651,11 +673,15 @@ where
             .map(|group| group.group_id().tls_serialize_detached())
             .transpose()
             .map_err(MlsClientError::new)?;
+        let state_generation = load_client_metadata(connection)?
+            .map(|metadata| metadata.state_generation)
+            .unwrap_or(0);
         let metadata = ClientMetadata {
             schema_version: PROFILE_METADATA_SCHEMA,
             identity: self.identity.clone(),
             signing_public_key: self.signature_keys.to_public_vec(),
             group_id,
+            state_generation,
         };
         store_client_metadata(connection, &metadata)
     }

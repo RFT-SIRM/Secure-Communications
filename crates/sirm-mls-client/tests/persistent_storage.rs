@@ -4,6 +4,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+use rusqlite::{Connection, OpenFlags};
 use sirm_mls_client::{MlsCredentialPin, PersistentMlsClient};
 
 const TEST_STORAGE_KEY: [u8; 32] = [0x42; 32];
@@ -52,6 +53,50 @@ impl Drop for TestDirectory {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+fn rewrite_profile_metadata_as_schema_v1(directory: &TestDirectory) {
+    // Match the production profile opener: macOS may expose the temporary
+    // directory through an alias such as /var/folders. Reopen the physical
+    // canonical path so SQLITE_OPEN_NOFOLLOW does not reject the alias.
+    let canonical_directory =
+        fs::canonicalize(directory.path()).expect("canonicalize legacy profile directory");
+    let database = canonical_directory.join("mls-state.sqlite3");
+    let connection = Connection::open_with_flags(
+        database,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .expect("open SQLCipher profile for legacy-metadata fixture");
+
+    let key_hex = TEST_STORAGE_KEY
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    connection
+        .execute_batch(&format!("PRAGMA key = \"x'{key_hex}'\";"))
+        .expect("key SQLCipher legacy-metadata fixture");
+
+    let payload: Vec<u8> = connection
+        .query_row(
+            "SELECT payload FROM sirm_mls_client_metadata WHERE singleton = 1",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read profile metadata");
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&payload).expect("parse current metadata");
+    let object = value
+        .as_object_mut()
+        .expect("profile metadata must be a JSON object");
+    object.insert("schema_version".to_owned(), serde_json::Value::from(1));
+    object.remove("state_generation");
+    let legacy_payload = serde_json::to_vec(&value).expect("serialize legacy metadata");
+    connection
+        .execute(
+            "UPDATE sirm_mls_client_metadata SET payload = ?1 WHERE singleton = 1",
+            [legacy_payload],
+        )
+        .expect("write schema-v1 metadata fixture");
 }
 
 #[test]
@@ -133,6 +178,134 @@ fn persistent_profiles_resume_group_state_and_ratchets_after_restart() {
             .expect("decrypt reply after restart"),
         b"reply after restart"
     );
+}
+
+#[test]
+fn persistent_profile_local_generation_tracks_committed_operations_and_survives_restart() {
+    let alice_directory = TestDirectory::new();
+    let bob_directory = TestDirectory::new();
+
+    let mut alice =
+        open_profile(&alice_directory, b"alice-generation").expect("create Alice profile");
+    let mut bob = open_profile(&bob_directory, b"bob-generation").expect("create Bob profile");
+
+    assert_eq!(alice.local_state_generation().expect("Alice generation"), 0);
+    assert_eq!(bob.local_state_generation().expect("Bob generation"), 0);
+
+    let alice_pin = alice.credential_pin().expect("Alice pin");
+    let bob_pin = bob.credential_pin().expect("Bob pin");
+    let key_package = bob.create_key_package().expect("Bob KeyPackage");
+    assert_eq!(bob.local_state_generation().expect("Bob generation"), 1);
+
+    let invitation = alice
+        .create_group_and_invite(&key_package, &bob_pin)
+        .expect("create group and invite");
+    assert_eq!(alice.local_state_generation().expect("Alice generation"), 1);
+
+    bob.join_group(&invitation.welcome, &alice_pin)
+        .expect("join Bob");
+    // Welcome staging consumes the one-time KeyPackage in one transaction;
+    // importing the staged group is a separate transaction.
+    assert_eq!(bob.local_state_generation().expect("Bob generation"), 3);
+
+    let outbound = alice
+        .create_application_message(b"generation-tracked message")
+        .expect("create application message");
+    assert_eq!(alice.local_state_generation().expect("Alice generation"), 2);
+
+    let bob_before_invalid = bob.local_state_generation().expect("Bob generation");
+    assert!(
+        bob.process_application_message(&[0x01]).is_err(),
+        "malformed MLS input must fail"
+    );
+    assert_eq!(
+        bob.local_state_generation().expect("Bob generation"),
+        bob_before_invalid,
+        "a rolled-back MLS transaction must not advance the local counter"
+    );
+
+    assert_eq!(
+        bob.process_application_message(&outbound)
+            .expect("process application message"),
+        b"generation-tracked message"
+    );
+    assert_eq!(bob.local_state_generation().expect("Bob generation"), 4);
+
+    drop(alice);
+    drop(bob);
+
+    let alice = open_profile(&alice_directory, b"alice-generation").expect("reopen Alice profile");
+    let bob = open_profile(&bob_directory, b"bob-generation").expect("reopen Bob profile");
+    assert_eq!(alice.local_state_generation().expect("Alice generation"), 2);
+    assert_eq!(bob.local_state_generation().expect("Bob generation"), 4);
+}
+
+#[test]
+fn schema_v1_profile_migrates_without_losing_group_state() {
+    let alice_directory = TestDirectory::new();
+    let bob_directory = TestDirectory::new();
+
+    let mut alice =
+        open_profile(&alice_directory, b"alice-migration").expect("create Alice profile");
+    let mut bob = open_profile(&bob_directory, b"bob-migration").expect("create Bob profile");
+    let alice_pin = alice.credential_pin().expect("Alice pin");
+    let bob_pin = bob.credential_pin().expect("Bob pin");
+    let key_package = bob.create_key_package().expect("Bob KeyPackage");
+    let invitation = alice
+        .create_group_and_invite(&key_package, &bob_pin)
+        .expect("create group and invite");
+    bob.join_group(&invitation.welcome, &alice_pin)
+        .expect("join Bob");
+    assert_eq!(alice.member_count().expect("Alice group"), 2);
+    let original_alice_pin = alice
+        .credential_pin()
+        .expect("Alice credential pin before migration");
+    drop(alice);
+    drop(bob);
+
+    rewrite_profile_metadata_as_schema_v1(&alice_directory);
+
+    let mut migrated = open_profile(&alice_directory, b"alice-migration")
+        .expect("open and migrate schema-v1 profile");
+    assert_eq!(migrated.member_count().expect("migrated MLS group"), 2);
+    assert_eq!(
+        migrated
+            .credential_pin()
+            .expect("migrated Alice credential pin"),
+        original_alice_pin,
+        "schema migration must preserve the identity and signing-key binding"
+    );
+    assert_eq!(
+        migrated
+            .local_state_generation()
+            .expect("migration baseline"),
+        0,
+        "legacy profiles start with a local baseline; this is not trusted anchor evidence"
+    );
+
+    let message = migrated
+        .create_application_message(b"post-migration state")
+        .expect("create message after migration");
+    assert_eq!(migrated.local_state_generation().expect("generation"), 1);
+
+    let mut bob = open_profile(&bob_directory, b"bob-migration").expect("reopen Bob profile");
+    assert_eq!(
+        bob.process_application_message(&message)
+            .expect("Bob decrypts a message from the migrated Alice profile"),
+        b"post-migration state",
+        "migration must preserve the original MLS group and epoch state"
+    );
+    drop(bob);
+    drop(migrated);
+
+    let reopened =
+        open_profile(&alice_directory, b"alice-migration").expect("reopen migrated profile");
+    assert_eq!(reopened.member_count().expect("restored MLS group"), 2);
+    assert_eq!(
+        reopened.credential_pin().expect("reopened Alice pin"),
+        original_alice_pin
+    );
+    assert_eq!(reopened.local_state_generation().expect("generation"), 1);
 }
 
 #[test]
