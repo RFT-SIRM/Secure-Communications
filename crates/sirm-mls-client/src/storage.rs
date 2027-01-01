@@ -20,7 +20,7 @@ use keyring::{Entry, Error as KeyringError};
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_sqlite_storage::{Codec, SqliteStorageProvider};
 use openmls_traits::OpenMlsProvider as OpenMlsProviderTrait;
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
@@ -118,7 +118,8 @@ impl SqliteMlsProvider {
         let database_path = data_directory.join("mls-state.sqlite3");
         let new_database = prepare_private_file(&database_path).map_err(MlsClientError::new)?;
 
-        let mut connection = Connection::open(&database_path).map_err(MlsClientError::new)?;
+        let mut connection =
+            open_sqlcipher_database(&database_path).map_err(MlsClientError::new)?;
 
         // SQLCipher keying must be the first database operation. The key is
         // encoded only as hexadecimal SQL syntax and both temporary strings
@@ -370,6 +371,11 @@ fn load_or_create_profile_key(
 ) -> Result<Zeroizing<[u8; 32]>> {
     match store.get_secret(account)? {
         Some(secret) => {
+            if !database_exists {
+                return Err(MlsClientError::new(
+                    "an MLS profile key exists in the operating-system credential store but its database is missing; refusing to initialize a replacement profile",
+                ));
+            }
             if secret.len() != 32 {
                 return Err(MlsClientError::new(
                     "the stored MLS profile key has an invalid length; refusing to replace it",
@@ -391,6 +397,19 @@ fn load_or_create_profile_key(
             Ok(key)
         }
     }
+}
+
+/// Open the profile database without following a symbolic link in its final path component.
+///
+/// The separate metadata checks below provide clearer diagnostics and permission checks;
+/// SQLITE_OPEN_NOFOLLOW closes the check-to-open gap for the database file itself.
+fn open_sqlcipher_database(path: &Path) -> rusqlite::Result<Connection> {
+    Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_CREATE
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
 }
 
 fn prepare_private_directory(path: &Path) -> io::Result<()> {
@@ -573,6 +592,41 @@ mod tests {
         assert_eq!(decoded, value);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn sqlcipher_database_open_refuses_a_symbolic_link() {
+        use std::{
+            os::unix::fs::symlink,
+            sync::atomic::{AtomicU64, Ordering},
+        };
+
+        static NEXT_DIRECTORY_ID: AtomicU64 = AtomicU64::new(0);
+        let directory = std::env::temp_dir().join(format!(
+            "sirm-sqlcipher-nofollow-{}-{}",
+            std::process::id(),
+            NEXT_DIRECTORY_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&directory).expect("create isolated test directory");
+
+        let target = directory.join("target.sqlite3");
+        let link = directory.join("profile.sqlite3");
+        fs::write(&target, b"must not be opened through a symlink").expect("write sentinel target");
+        symlink(&target, &link).expect("create database symlink");
+
+        let result = open_sqlcipher_database(&link);
+        assert!(
+            result.is_err(),
+            "SQLite must reject a symlink database path"
+        );
+        assert_eq!(
+            fs::read(&target).expect("read sentinel target"),
+            b"must not be opened through a symlink",
+            "the symlink target must remain untouched"
+        );
+
+        fs::remove_dir_all(&directory).expect("remove isolated test directory");
+    }
+
     #[derive(Default)]
     struct FakeProfileKeyStore(std::cell::RefCell<std::collections::HashMap<String, Vec<u8>>>);
 
@@ -596,8 +650,8 @@ mod tests {
             .expect("create a new profile key");
         assert_eq!(first.len(), 32);
 
-        let second = load_or_create_profile_key(&store, "profile-account", false)
-            .expect("reuse the stored profile key");
+        let second = load_or_create_profile_key(&store, "profile-account", true)
+            .expect("reuse the stored profile key for an existing database");
         assert_eq!(&first[..], &second[..]);
         assert_eq!(store.0.borrow().len(), 1);
     }
@@ -610,6 +664,23 @@ mod tests {
     }
 
     #[test]
+    fn orphaned_key_without_a_database_fails_closed_without_replacement() {
+        let store = FakeProfileKeyStore::default();
+        let original = vec![0x5a; 32];
+        store
+            .0
+            .borrow_mut()
+            .insert("orphaned-profile".to_owned(), original.clone());
+
+        assert!(load_or_create_profile_key(&store, "orphaned-profile", false).is_err());
+        assert_eq!(
+            store.0.borrow().get("orphaned-profile"),
+            Some(&original),
+            "an orphaned credential must not be overwritten when the database is missing"
+        );
+    }
+
+    #[test]
     fn malformed_saved_key_is_rejected_without_overwriting_it() {
         let store = FakeProfileKeyStore::default();
         store
@@ -617,7 +688,7 @@ mod tests {
             .borrow_mut()
             .insert("bad-profile".to_owned(), vec![7; 31]);
 
-        assert!(load_or_create_profile_key(&store, "bad-profile", false).is_err());
+        assert!(load_or_create_profile_key(&store, "bad-profile", true).is_err());
         assert_eq!(store.0.borrow().get("bad-profile").unwrap(), &vec![7; 31]);
     }
 
