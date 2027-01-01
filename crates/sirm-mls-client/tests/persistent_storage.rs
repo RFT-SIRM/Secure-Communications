@@ -86,7 +86,9 @@ fn rewrite_profile_generation(directory: &TestDirectory, generation: u64) {
         .as_object_mut()
         .expect("profile metadata must be a JSON object");
     assert_eq!(
-        object.get("schema_version").and_then(serde_json::Value::as_u64),
+        object
+            .get("schema_version")
+            .and_then(serde_json::Value::as_u64),
         Some(2),
         "generation fixture requires schema-v2 metadata"
     );
@@ -322,7 +324,9 @@ fn generation_exhaustion_rolls_back_inbound_ratchet_before_plaintext_release() {
         "a generation-overflow failure must not release plaintext"
     );
     assert_eq!(
-        alice.local_state_generation().expect("generation after failed receive"),
+        alice
+            .local_state_generation()
+            .expect("generation after failed receive"),
         u64::MAX,
         "an uncommitted receive must not change the durable generation"
     );
@@ -342,7 +346,9 @@ fn generation_exhaustion_rolls_back_inbound_ratchet_before_plaintext_release() {
         "the failed receive must not consume the MLS message generation"
     );
     assert_eq!(
-        alice.local_state_generation().expect("committed generation"),
+        alice
+            .local_state_generation()
+            .expect("committed generation"),
         u64::MAX
     );
 }
