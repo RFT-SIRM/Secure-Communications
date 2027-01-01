@@ -693,6 +693,15 @@ class RepositoryStructureTests(unittest.TestCase):
                 self.assertIn("profileMatches : entry.profileCommitment = state.profileCommitment", block)
                 self.assertIn("nextIsExact : entry.toGeneration = entry.fromGeneration + 1", block)
 
+    def test_mls_ready_transition_theorem_requires_bound_exact_journal(self) -> None:
+        model = (ROOT / "formal" / "identity-lifecycle" / "MlsTransitionLifecycle.lean").read_text(encoding="utf-8")
+        theorem_start = model.index("theorem ready_transition_from_prepared_or_recovery_requires_bound_exact_journal")
+        theorem_end = model.find("\\n\\ntheorem ", theorem_start + 1)
+        theorem = model[theorem_start:] if theorem_end == -1 else model[theorem_start:theorem_end]
+        self.assertIn("state.phase = .prepared \\u2228 state.phase = .recoveryRequired", theorem)
+        self.assertIn("entry.profileCommitment = state.profileCommitment", theorem)
+        self.assertIn("entry.toGeneration = entry.fromGeneration + 1", theorem)
+
     def test_mls_transition_journal_model_has_fail_closed_visibility_boundaries(self) -> None:
         model = (ROOT / "formal" / "identity-lifecycle" / "MlsTransitionLifecycle.lean").read_text(encoding="utf-8")
         lakefile = (ROOT / "formal" / "identity-lifecycle" / "lakefile.toml").read_text(encoding="utf-8")
