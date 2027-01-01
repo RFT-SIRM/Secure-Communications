@@ -20,9 +20,21 @@ fn test_index() -> u32 {
 }
 
 fn test_index_auth() -> Vec<u8> {
-    std::env::var("SIRM_TEST_TPM2_NV_AUTH")
-        .expect("SIRM_TEST_TPM2_NV_AUTH must contain the simulator index auth")
-        .into_bytes()
+    let encoded = std::env::var("SIRM_TEST_TPM2_NV_AUTH")
+        .expect("SIRM_TEST_TPM2_NV_AUTH must contain the simulator index auth");
+    let hex = encoded
+        .strip_prefix("hex:0x")
+        .expect("simulator index auth must use tpm2-tools hex:0x encoding");
+    assert_eq!(hex.len(), 64, "simulator index auth must encode exactly 32 bytes");
+    assert!(hex.is_ascii(), "simulator index auth must be ASCII hexadecimal");
+
+    hex.as_bytes()
+        .chunks_exact(2)
+        .map(|pair| {
+            let pair = std::str::from_utf8(pair).expect("ASCII hexadecimal pair");
+            u8::from_str_radix(pair, 16).expect("valid hexadecimal auth byte")
+        })
+        .collect()
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
