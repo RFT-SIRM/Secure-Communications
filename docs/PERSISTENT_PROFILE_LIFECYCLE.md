@@ -116,17 +116,19 @@ The formal results are limited to the transition properties stated in that modul
 
 ## 8. Decisions required before runtime implementation
 
-1. **Anchor provider:** select the independently protected monotonic state mechanism for each supported OS and define behavior where none is available.
-2. **Anchor granularity:** decide whether checkpoints advance on every MLS state transaction or identify a weaker, explicitly bounded rollback window.
-3. **Backup KDF and AEAD:** select reviewed standards, library, parameters, migration, and recovery UX.
-4. **Backup contents:** decide whether MLS group/session secrets, pending KeyPackages, consumed one-time state, local identity key, and relay capabilities are exportable; each class needs an explicit policy.
-5. **Key-store slots:** specify versioned key identifiers, atomic create/replace/delete semantics, crash recovery, and cross-platform behavior.
-6. **SQLite snapshot and publish:** specify online-backup behavior with WAL, file permissions, same-volume atomic replacement, sync ordering, and recovery journal placement.
-7. **Retention policy:** decide how long old DBs, old key slots, and backups remain and which references prevent key deletion.
-8. **Profile migration:** define safe migration across directory moves, disks, OS accounts, and devices without deriving an accidental new keyring identity.
-9. **Total-loss behavior:** define whether to restore the previous account identity or create a new identity with renewed contact verification; no server reset may silently recreate the old identity.
+The platform capability and backup-envelope assessment is now recorded in [Anti-Rollback Anchor and Backup Format Decision Record](ANTI_ROLLBACK_AND_BACKUP_DECISIONS.md). It does not approve a provider or a final backup format.
 
-No code in this milestone selects these decisions. Approval of this design and its threat assumptions must precede the key rotation/backup/restore implementation.
+1. **Anchor provider:** prototype TPM 2.0 NV counters on Windows/Linux and independently evaluate a remote append-only witness for macOS/cross-platform use. Neither backend is implemented or selected.
+2. **Anchor granularity:** decide whether checkpoints advance on every MLS state transaction or identify a weaker, explicitly bounded rollback window. Per-transition TPM NV writes require hardware latency, rate-limit, endurance, and recovery measurements.
+3. **Backup KDF and AEAD:** complete the security-strength decision. Age v1.4.0 with a hybrid PQ recipient is an interoperability candidate, but its file key remains 128 bits; age passphrase mode uses scrypt and is not a PQ KEM profile.
+4. **Backup contents:** specify policy for MLS group/session secrets, pending KeyPackages, consumed one-time state, local identity key, device signing private key, and relay capabilities. The complete SQLCipher image clones the current logical MLS device.
+5. **Device restore authorization:** approve and implement authenticated enrollment, source-device revocation, and recovery authorization before allowing full-profile restore on another device.
+6. **Key-store slots:** specify versioned key identifiers, atomic create/replace/delete semantics, crash recovery, and cross-platform behavior.
+7. **SQLite snapshot and publish:** specify online-backup behavior with WAL, file permissions, same-volume atomic replacement, sync ordering, and recovery journal placement.
+8. **Retention policy:** decide how long old DBs, old key slots, and backups remain and which references prevent key deletion.
+9. **Profile migration and total loss:** define safe migration across directories, disks, OS accounts, and devices without deriving an accidental new keyring identity. If all trusted devices and recovery factors are lost, specify whether the only safe path is new identity plus renewed contact verification.
+
+No runtime backup, restore, anchor, or rotation code is approved by this design stage. The identity/device authorization dependency remains a hard block on cross-device restore.
 
 ## 9. Explicit non-claims
 

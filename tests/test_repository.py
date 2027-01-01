@@ -598,6 +598,55 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("abstract lean 4 identity/device lifecycle model", changelog)
 
 
+
+    def test_anti_rollback_anchor_contract_and_backup_decisions_are_explicit(self) -> None:
+        model = (ROOT / "formal" / "identity-lifecycle" / "AnchorContract.lean").read_text(encoding="utf-8")
+        lakefile = (ROOT / "formal" / "identity-lifecycle" / "lakefile.toml").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github" / "workflows" / "identity-lifecycle-formal.yml").read_text(encoding="utf-8")
+        ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        release_workflow = (ROOT / ".github" / "workflows" / "release-assets.yml").read_text(encoding="utf-8")
+        design = (ROOT / "docs" / "ANTI_ROLLBACK_AND_BACKUP_DECISIONS.md").read_text(encoding="utf-8").lower()
+        model_docs = (ROOT / "docs" / "IDENTITY_LIFECYCLE_FORMAL_MODEL.md").read_text(encoding="utf-8").lower()
+        readme = README.read_text(encoding="utf-8").lower()
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").lower()
+        threat_model = (ROOT / "docs" / "THREAT_MODEL.md").read_text(encoding="utf-8").lower()
+
+        self.assertIn('defaultTargets = ["IdentityLifecycle", "ProfileLifecycle", "AnchorContract"]', lakefile)
+        for marker in (
+            "inductive AnchorBackend",
+            "def TrustedMonotonicGeneration",
+            "strict_restore_requires_trusted_backend",
+            "os_keyring_cannot_authorize_strict_restore",
+            "local_file_cannot_authorize_strict_restore",
+            "stale_snapshot_is_rejected",
+            "substituted_profile_is_rejected",
+            "inductive AdvanceCheckpoint",
+            "anchor_advance_increments_generation",
+            "unavailable_backend_cannot_advance_anchor",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, model)
+        self.assertNotRegex(model, r"\b(?:sorry|admit|axiom)\b")
+        self.assertIn("axiom-audit-root: AnchorContract", workflow)
+        self.assertIn('"docs/ANTI_ROLLBACK_AND_BACKUP_DECISIONS.md"', ci)
+        self.assertIn('"formal/identity-lifecycle/AnchorContract.lean"', ci)
+        for source_path in (
+            "docs/ANTI_ROLLBACK_AND_BACKUP_DECISIONS.md",
+            "formal/identity-lifecycle/AnchorContract.lean",
+        ):
+            with self.subTest(source_path=source_path):
+                self.assertIn(f'"{source_path}"', release_workflow)
+        self.assertIn("age v1.4.0", design)
+        self.assertIn("ml-kem-768", design)
+        self.assertIn("128-bit random file key", design)
+        self.assertIn("not an approved product backup profile", design)
+        self.assertIn("cross-device restore is blocked", design)
+        self.assertIn("anchorcontract.lean", model_docs)
+        self.assertIn("anti-rollback and backup decision record", readme)
+        self.assertIn("anti-rollback anchor and backup-format decision record", changelog)
+        self.assertIn("no independently protected monotonic profile anchor is implemented", threat_model)
+
+
     def test_persistent_profile_lifecycle_model_has_fail_closed_boundaries(self) -> None:
         model = (ROOT / "formal" / "identity-lifecycle" / "ProfileLifecycle.lean").read_text(encoding="utf-8")
         lakefile = (ROOT / "formal" / "identity-lifecycle" / "lakefile.toml").read_text(encoding="utf-8")
@@ -607,7 +656,7 @@ class RepositoryStructureTests(unittest.TestCase):
         model_docs = (ROOT / "docs" / "IDENTITY_LIFECYCLE_FORMAL_MODEL.md").read_text(encoding="utf-8").lower()
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").lower()
 
-        self.assertIn('defaultTargets = ["IdentityLifecycle", "ProfileLifecycle"]', lakefile)
+        self.assertIn('defaultTargets = ["IdentityLifecycle", "ProfileLifecycle", "AnchorContract"]', lakefile)
         for marker in (
             "inductive PrepareRotation",
             "inductive AdvanceRotationAnchor",

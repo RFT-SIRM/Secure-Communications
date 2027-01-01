@@ -93,13 +93,15 @@ The current implementation status and excluded guarantees are recorded in [Threa
 
 Next gates:
 
-1. Review and approve the authenticated identity and device-enrolment model, including out-of-band contact verification. An initial abstract Lean 4 model now covers versioned enrolment/revocation transitions and trust states; it deliberately does not choose cryptographic authorization or a key hierarchy ([formal model](docs/IDENTITY_LIFECYCLE_FORMAL_MODEL.md)).
-2. Review and approve the persistent-profile lifecycle design and its abstract Lean 4 model for crash-aware key rotation, backup/restore, anti-rollback, and safe key deletion. The anchor provider and backup cryptography remain unselected; no runtime lifecycle feature is implemented yet ([design](docs/PERSISTENT_PROFILE_LIFECYCLE.md), [formal model](docs/IDENTITY_LIFECYCLE_FORMAL_MODEL.md)).
-3. Integrate the client protocol with a Delivery Service for KeyPackages, Welcome, Commit, and application envelopes.
-4. Complete proposal/commit policy, membership change, multi-device, expiry, replay, and offline synchronization flows.
-5. Finalize the one-to-one protocol decision separately; the two-member MLS experiment does not decide the Signal/PQXDH evaluation.
-6. Add independent interoperability tests and an independent review of the integrated client, storage, and relay.
-7. Add files and real-time media as separate protocol surfaces only after their security profiles are selected.
+1. Review and approve the authenticated identity and device-enrolment model, including out-of-band contact verification. The abstract Lean model covers versioned enrolment/revocation transitions and trust states; it does not select cryptographic authorization or a key hierarchy ([design](docs/IDENTITY_AND_DEVICE_ENROLLMENT.md), [formal model](docs/IDENTITY_LIFECYCLE_FORMAL_MODEL.md)).
+2. Review and approve the anti-rollback and backup decision record. It distinguishes TPM NV-counter candidates from a remote witness and records why neither is implemented yet. The age v1.4 hybrid recipient is a candidate, not an approved backup profile: the age file key remains 128 bits, and passphrase mode is not a PQ KEM profile ([decision record](docs/ANTI_ROLLBACK_AND_BACKUP_DECISIONS.md)).
+3. Prototype and benchmark TPM NV-counter behavior on Windows/Linux and design an independent append-only witness for macOS and cross-platform use. No provider may silently fall back to a local file or OS keyring secret.
+4. Refine and verify the per-transition journal/anchor protocol, including crash recovery and the externally visible commit points for MLS send, receive, KeyPackage, Welcome, and Commit operations.
+5. Approve an interoperable backup security profile and device-recovery authorization before implementing backup import. A full profile snapshot contains the MLS signing private key and is not a safe device-add mechanism.
+6. Integrate the client protocol with a Delivery Service for KeyPackages, Welcome, Commit, and application envelopes; complete membership policy, expiry, replay, and offline synchronization flows.
+7. Finalize the one-to-one protocol decision separately; the two-member MLS experiment does not decide the Signal/PQXDH evaluation.
+8. Add independent interoperability tests and an independent review of the integrated client, storage, and relay.
+9. Add files and real-time media as separate protocol surfaces only after their security profiles are selected.
 
 See [CI and repository checks](docs/CI.md) for automated validation and [Release Plan](docs/RELEASE_PLAN.md) for release gates. The 0.2.0 release remains transport-only; the current main-branch client experiment is not a functional messaging alpha.
 

@@ -7,6 +7,7 @@ on:
     paths:
       - "formal/identity-lifecycle/**"
       - "docs/IDENTITY_LIFECYCLE_FORMAL_MODEL.md"
+      - "docs/ANTI_ROLLBACK_AND_BACKUP_DECISIONS.md"
       - "docs/IDENTITY_AND_DEVICE_ENROLLMENT.md"
       - "docs/PERSISTENT_PROFILE_LIFECYCLE.md"
       - "docs/MLS_CLIENT_PROTOTYPE.md"
@@ -18,6 +19,7 @@ on:
     paths:
       - "formal/identity-lifecycle/**"
       - "docs/IDENTITY_LIFECYCLE_FORMAL_MODEL.md"
+      - "docs/ANTI_ROLLBACK_AND_BACKUP_DECISIONS.md"
       - "docs/IDENTITY_AND_DEVICE_ENROLLMENT.md"
       - "docs/PERSISTENT_PROFILE_LIFECYCLE.md"
       - "docs/MLS_CLIENT_PROTOTYPE.md"
@@ -58,3 +60,12 @@ jobs:
           lake-check: "false"
           axiom-audit: true
           axiom-audit-root: ProfileLifecycle
+
+      - name: Audit anti-rollback anchor contract axioms
+        uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1
+        with:
+          lake-package-directory: formal/identity-lifecycle
+          build: "false"
+          lake-check: "false"
+          axiom-audit: true
+          axiom-audit-root: AnchorContract
