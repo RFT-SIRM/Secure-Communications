@@ -40,3 +40,12 @@ lake check
 ```
 
 The [Identity Lifecycle Formal Model workflow](../.github/workflows/identity-lifecycle-formal.yml) runs paranoid Lake checkers and an axiom audit. The workflow is read-only. CI success validates the Lean source against the pinned toolchain; it does not validate the assumptions supplied at the authorization boundary.
+
+
+## Persistent profile lifecycle model
+
+The second abstract module, [ProfileLifecycle.lean](../formal/identity-lifecycle/ProfileLifecycle.lean), covers the next storage milestone: staged key rotation, external anchor advancement, database publication, deferred old-key deletion, crash recovery, backup eligibility, and snapshot freshness.
+
+It proves that preparation preserves the old active DB/key/anchor, anchor advancement makes the prior DB generation stale, publication aligns DB and key generations with the anchor while retaining the old key, and finalization returns to a consistent Ready state only after old-key references are resolved. It models abort before anchor advancement, resume after anchor advancement when the staged artifacts remain valid, and RecoveryRequired when those artifacts are not available. Stale, identity-substituted, unauthenticated snapshots and backups during rotation are rejected.
+
+This module also deliberately leaves the anchor provider and backup cryptography abstract. Its durability booleans are assumptions, not proofs of actual filesystem synchronization or OS key-store persistence. It does not decide the anti-rollback checkpoint granularity; strict rollback protection requires the trusted anchor to cover every security-sensitive MLS state transition, or the remaining rollback window must be stated explicitly.
