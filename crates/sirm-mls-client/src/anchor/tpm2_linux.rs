@@ -27,7 +27,8 @@ use zeroize::Zeroizing;
 use super::NvCounterTransport;
 
 const COUNTER_BYTES: usize = 8;
-const SHA256_NAME_BYTES: usize = 2 + 32;
+const SHA256_DIGEST_BYTES: usize = 32;
+const SHA256_NAME_BYTES: usize = 2 + SHA256_DIGEST_BYTES;
 
 /// Error returned while attaching to or validating a TPM NV counter.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,10 +83,9 @@ impl LinuxTpm2NvCounter {
                 "expected SHA-256 TPM Name must contain {SHA256_NAME_BYTES} bytes"
             )));
         }
-        if index_auth.is_empty() || index_auth.len() > Auth::MAX_SIZE {
+        if index_auth.is_empty() || index_auth.len() > SHA256_DIGEST_BYTES {
             return Err(Tpm2TransportError::new(format!(
-                "TPM NV index authorization must contain 1..={} bytes",
-                Auth::MAX_SIZE
+                "SHA-256 TPM NV index authorization must contain 1..={SHA256_DIGEST_BYTES} bytes"
             )));
         }
 
