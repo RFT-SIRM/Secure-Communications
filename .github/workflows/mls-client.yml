@@ -220,9 +220,9 @@ jobs:
           fi
 
           export SIRM_TEST_TPM2_NV_INDEX="0x01000001"
-          # Encode 32 random bytes explicitly: tpm2-tools decodes hex:0x,
-          # while the TPM receives the 32-byte value required by SHA-256.
-          export SIRM_TEST_TPM2_NV_AUTH="hex:0x$(openssl rand -hex 32)"
+          # Encode 32 random bytes explicitly. tpm2-tools expects bare hex
+          # digits after hex: (without a 0x prefix).
+          export SIRM_TEST_TPM2_NV_AUTH="hex:$(openssl rand -hex 32)"
           echo "::add-mask::$SIRM_TEST_TPM2_NV_AUTH"
 
           tpm2_nvdefine -C o -g sha256 -s 8 \
