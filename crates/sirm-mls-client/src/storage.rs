@@ -324,17 +324,43 @@ fn profile_database_exists(data_directory: &Path) -> Result<bool> {
 }
 
 fn profile_keyring_account(data_directory: &Path, identity: &[u8]) -> Result<String> {
-    let canonical_directory = fs::canonicalize(data_directory).map_err(MlsClientError::new)?;
-    let path_bytes = canonical_directory.as_os_str().as_encoded_bytes();
+    let path_bytes = canonical_profile_path_bytes(data_directory)?;
 
     let mut digest = Sha256::new();
     digest.update(b"RFT-SIRM/Secure-Communications/MLS-profile-key/v1\0");
     digest.update((path_bytes.len() as u64).to_be_bytes());
-    digest.update(path_bytes);
+    digest.update(&path_bytes);
     digest.update((identity.len() as u64).to_be_bytes());
     digest.update(identity);
 
     Ok(format!("profile-v1-{:x}", digest.finalize()))
+}
+
+#[cfg(unix)]
+fn canonical_profile_path_bytes(data_directory: &Path) -> Result<Vec<u8>> {
+    use std::os::unix::ffi::OsStrExt;
+
+    let canonical_directory = fs::canonicalize(data_directory).map_err(MlsClientError::new)?;
+    Ok(canonical_directory.as_os_str().as_bytes().to_vec())
+}
+
+#[cfg(windows)]
+fn canonical_profile_path_bytes(data_directory: &Path) -> Result<Vec<u8>> {
+    use std::os::windows::ffi::OsStrExt;
+
+    let canonical_directory = fs::canonicalize(data_directory).map_err(MlsClientError::new)?;
+    Ok(canonical_directory
+        .as_os_str()
+        .encode_wide()
+        .flat_map(u16::to_le_bytes)
+        .collect())
+}
+
+#[cfg(not(any(unix, windows)))]
+fn canonical_profile_path_bytes(_data_directory: &Path) -> Result<Vec<u8>> {
+    Err(MlsClientError::new(
+        "the system keyring profile path encoding is unsupported on this platform",
+    ))
 }
 
 fn load_or_create_profile_key(

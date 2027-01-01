@@ -115,7 +115,7 @@ impl PersistentMlsClient {
     ///
     /// Development convenience wrapper that reads a 256-bit key from
     /// SIRM_MLS_STORAGE_KEY_HEX. Applications should prefer open_with_system_keyring
-    /// or open_with_key and obtain the key from a protected key provider. On POSIX,
+    /// or supply a protected key through open_with_key. On POSIX,
     /// the profile directory must be mode 0700 and the database file mode 0600.
     /// On Windows, use a per-user directory with a restrictive ACL.
     pub fn open(data_directory: impl AsRef<Path>, identity: &[u8]) -> Result<Self> {
