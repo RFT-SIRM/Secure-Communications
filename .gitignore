@@ -47,3 +47,7 @@ coverage/
 
 # Rust build artifacts
 /target/
+
+# Lean 4 generated build artifacts
+.lake/
+**/.lake/
