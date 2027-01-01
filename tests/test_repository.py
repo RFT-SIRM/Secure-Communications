@@ -467,6 +467,8 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("does not authenticate the physical tpm", threat_model)
         self.assertIn("experimental, optional linux tss-esapi transport", changelog)
         self.assertIn("docs/TPM2_ANCHOR_PROTOTYPE.md", readme)
+        self.assertIn('"docs/TPM2_ANCHOR_PROTOTYPE.md"', repository_ci)
+        self.assertIn('"docs/TPM2_ANCHOR_PROTOTYPE.md"', release_workflow)
 
     def test_mls_credential_pinning_binds_identity_label_to_signature_key(self) -> None:
         source = (ROOT / "crates" / "sirm-mls-client" / "src" / "lib.rs").read_text(encoding="utf-8")
