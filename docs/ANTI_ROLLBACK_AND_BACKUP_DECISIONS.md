@@ -59,6 +59,8 @@ An optional Linux-only TSS-ESAPI 7.7.0 transport and a simulator integration tes
 
 The TPM Name binds the NV public area, not the physical TPM. The transport does not verify an EK certificate, TPM quote, manufacturer identity, or remote attestation; a caller must independently authenticate the TCTI endpoint and bind the TPM identity to the profile. A single TSS context serializes its own commands, but it does not exclude other processes or other TPM clients. A single authorized writer and a durable profile journal remain external requirements. Windows TBS and the remote witness remain unimplemented.
 
+TCG TPM Library Part 1 Revision 01.83, section 37.2.6.3, further specifies that the first increment of a newly created NV counter with a given Name must exceed every value previously held by a counter with that Name over the lifetime of the same TPM. The specification explicitly rules out rollback by deleting and redefining that same counter Name; its reference implementation tracks a high-water mark for deleted counters. The swtpm job now exercises same-index/same-Name deletion and recreation and checks that the first new value exceeds the prior value. This does not authenticate which physical TPM is at the TCTI endpoint: a different TPM may have a separate counter history despite an identical NV Name. It also does not replace the per-profile journal or authorized recovery behavior when the counter is ahead of the database.
+
 
 ## 3. Backup envelope assessment
 
