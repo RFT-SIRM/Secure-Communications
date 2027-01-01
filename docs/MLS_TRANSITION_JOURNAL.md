@@ -23,6 +23,35 @@ The model uses natural numbers as abstract identifiers and commitments. It does 
 
 The model represents the caller's exclusive per-profile writer lease as a required state predicate: every transaction constructor requires the lease to be held, and the transition relation preserves it. This captures the sequencing precondition; it does not implement, acquire, renew, or prove an operating-system/cross-process lock.
 
+## Operation identity and retry contract
+
+The journal's `operationId` is a durable idempotency key, not merely a trace identifier. A runtime implementation must persist the identifier and request commitment before any MLS result is exposed, and must preserve enough result evidence to recover the same operation after process restart.
+
+### Identifier and request binding
+
+- An application caller supplies a cryptographically random 128-bit identifier before the first outbound operation and durably retains it until completion. Its 32-character lowercase hexadecimal representation is also used as the relay `Idempotency-Key`; retries must use the same identifier and exact ciphertext bytes.
+- For an inbound relay delivery, the stable delivery identity is the pair (mailbox ID, relay sequence). A client adapter may derive the 128-bit operation identifier as the first 16 bytes of SHA-256 over the domain separator `RFT-SIRM/Secure-Communications/MLS-inbound-delivery/v1\\0`, the 16-byte mailbox ID, and the 8-byte big-endian sequence. A relay sequence without its mailbox ID is not a globally unique identifier. Direct non-relay callers must supply and retain their own stable 128-bit identifier.
+- The request commitment is domain-separated and binds the profile, operation kind, MLS group identifier where applicable, and exact request bytes. For outbound application messages the request bytes are the plaintext supplied to the API; for inbound application messages they are the exact serialized MLS ciphertext. No trimming, re-encoding, or semantic normalization is allowed.
+- An identifier is scoped to one persistent profile. It is not a credential, proof of sender identity, or replacement for MLS authentication and replay protection.
+
+### Retry and acknowledgement semantics
+
+- First use of an identifier may perform one MLS state transition and must atomically persist its request commitment, exact result, and target local generation with the MLS state.
+- Repeating the same identifier with the same operation kind and request commitment returns the previously persisted result. It must not invoke OpenMLS again or advance the profile generation a second time.
+- Reusing an identifier with a different operation kind or request commitment is an idempotency conflict. The operation must fail without modifying MLS state or replacing the original record.
+- An outbound result remains in the durable outbox until the relay has returned an accepted delivery receipt. A retry before that acknowledgement resubmits the exact stored ciphertext with the same relay idempotency key. A timeout is an unknown delivery outcome, not proof of rejection.
+- An inbound plaintext result remains recoverable until the consuming application confirms that it has durably handled the result. The application acknowledgement and relay acknowledgement are separate effects: the relay item is acknowledged only after the local result has been durably consumed. If the process stops between those effects, recovery must recognize the already-acknowledged local operation and finish the relay acknowledgement without reprocessing the MLS message.
+- Acknowledged identifiers remain as tombstones containing at least the identifier, operation kind, and request commitment. A tombstone must never be silently expired and then treated as a new operation. The prototype has not selected a bounded compaction or retention protocol; until one is formally specified, tombstones are retained for the lifetime of the profile and storage growth is an explicit limitation.
+- Result delivery is at-least-once until the consuming side acknowledges it. This contract makes the local MLS transition idempotent; it does not make arbitrary application side effects exactly-once. A consumer must make its own durable side effect and local acknowledgement atomic, or make the side effect idempotent.
+
+The relay currently retains its own idempotency record only for its configured message TTL (seven days by default). That transport window does not replace the longer-lived profile outbox: after relay expiry, resubmitting an unacknowledged stored ciphertext may create a new relay sequence, while MLS replay protection remains the recipient-side guard against applying the same MLS message twice.
+
+### Formal and implementation boundary
+
+The current Lean transition model binds an operation identifier and request/result commitments to the in-flight journal, but it does not yet model a completed-operation ledger, duplicate-request lookup, idempotency conflicts, or tombstone retention. Those properties must be added to the formal model before the Rust outbox API is considered a refinement of it.
+
+The first runtime increment should cover outbound and inbound application messages only. KeyPackage creation/consumption, Welcome acceptance, Commit/proposal application, and credential/profile-key changes remain separate operation classes and must receive equivalent idempotent recovery semantics before strict per-transition anchoring is enabled. The SQLCipher-backed operation ledger alone does not detect restoration of an older valid profile snapshot and must not be described as anti-rollback protection.
+
 ## Required transaction order
 
 1. **Acquire ownership and verify the base.** Hold an exclusive per-profile writer lease across the complete transition, including recovery. Authenticate the selected anchor endpoint and verify that the local database generation equals the independently observed anchor generation. The TPM read/increment primitive is not compare-and-swap; another authorized writer must not race the sequence.
