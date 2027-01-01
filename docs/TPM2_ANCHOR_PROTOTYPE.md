@@ -55,6 +55,12 @@ The test index uses SHA-256, eight bytes, the counter index type, index-authenti
 
 A TPM clear, reset, owner-controlled undefine/redefine, hardware replacement, or loss of the independently pinned TPM identity makes the anchor Unverifiable. Do not define a replacement counter and continue from the database generation. Recovery requires a separate authorized re-enrollment or account-recovery procedure.
 
+## References
+
+- TSS-ESAPI 7.7.0, [Context NV commands](https://docs.rs/tss-esapi/7.7.0/tss_esapi/struct.Context.html), [NvPublic](https://docs.rs/tss-esapi/7.7.0/tss_esapi/structures/struct.NvPublic.html), and [NvAuth](https://docs.rs/tss-esapi/7.7.0/tss_esapi/interface_types/resource_handles/enum.NvAuth.html).
+- Trusted Computing Group, [TPM 2.0 Library Specification](https://trustedcomputinggroup.org/resource/tpm-library-specification/).
+- swtpm, [socket interface and TCTI examples](https://github.com/stefanberger/swtpm/wiki/Using-the-Intel-TSS-with-swtpm).
+
 ## Test coverage and limitations
 
 The swtpm integration job checks:
