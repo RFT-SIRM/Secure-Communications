@@ -451,8 +451,7 @@ theorem transition_preserves_profile_commitment
 
 theorem transition_preserves_exclusive_writer_lease
     (state next : ProfileState)
-    (step : TransitionStep state next)
-    (writerLeaseHeld : state.writerLeaseHeld = true) :
+    (step : TransitionStep state next) :
     next.writerLeaseHeld = true := by
   cases step <;> simp_all
 
