@@ -103,7 +103,7 @@ fn open_keyed(
     }
 
     if let Some(page_size) = cipher_page_size {
-        connection.pragma_update(None, "cipher_page_size", page_size)?;
+        connection.execute_batch(&format!("PRAGMA cipher_page_size = {page_size};"))?;
     }
 
     // Force an authenticated page read so a wrong key is rejected here.
@@ -219,7 +219,9 @@ fn sqlcipher_export_rekeys_and_changes_page_size_while_preserving_metadata_expli
         .expect("attach a separately keyed SQLCipher database");
 
     source
-        .pragma_update(Some("snapshot"), "cipher_page_size", EXPORTED_PAGE_SIZE)
+        .execute_batch(&format!(
+            "PRAGMA snapshot.cipher_page_size = {EXPORTED_PAGE_SIZE};"
+        ))
         .expect("select a different page size for the attached database");
     source
         .execute_batch("SELECT sqlcipher_export('snapshot');")
