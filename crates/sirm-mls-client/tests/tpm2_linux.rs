@@ -51,7 +51,8 @@ fn linux_tpm2_counter_transport_advances_a_provisioned_swtpm_counter() {
 
     // Refuse to attach when the profile's separately pinned NV Name is wrong.
     let mut wrong_name = expected_name.clone();
-    wrong_name[wrong_name.len() - 1] ^= 0x01;
+    let last_name_byte = wrong_name.len() - 1;
+    wrong_name[last_name_byte] ^= 0x01;
     assert!(LinuxTpm2NvCounter::connect_from_environment(
         index,
         &wrong_name,
