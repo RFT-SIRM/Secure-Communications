@@ -1,6 +1,6 @@
 name = "SirmIdentityLifecycle"
 version = "0.1.0"
-defaultTargets = ["IdentityLifecycle", "ProfileLifecycle", "AnchorContract"]
+defaultTargets = ["IdentityLifecycle", "ProfileLifecycle", "AnchorContract", "MlsTransitionLifecycle"]
 
 [[lean_lib]]
 name = "IdentityLifecycle"
@@ -10,3 +10,6 @@ name = "ProfileLifecycle"
 
 [[lean_lib]]
 name = "AnchorContract"
+
+[[lean_lib]]
+name = "MlsTransitionLifecycle"
