@@ -1,0 +1,6 @@
+name = "sirm-identity-lifecycle"
+version = "0.1.0"
+defaultTargets = ["IdentityLifecycle"]
+
+[[lean_lib]]
+name = "IdentityLifecycle"
