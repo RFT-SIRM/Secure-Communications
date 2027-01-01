@@ -814,6 +814,60 @@ impl MlsClient<SqliteMlsProvider> {
         })
     }
 
+    /// Recover a pending outbound ciphertext by operation ID without retaining
+    /// or resupplying the original plaintext.
+    ///
+    /// The caller must submit the returned exact bytes using the operation
+    /// identifier's lowercase hexadecimal form as the relay idempotency key.
+    pub fn recover_outbound_application_message(
+        &self,
+        operation_id: OperationId,
+    ) -> Result<OperationOutcome<Vec<u8>>> {
+        self.with_operation_ledger_transaction(|connection| {
+            let record = operation_store::get(connection, operation_id)?
+                .ok_or_else(|| MlsClientError::new("outbound MLS operation is not in the ledger"))?;
+            if record.kind != OperationKind::OutboundApplicationMessage {
+                return Err(MlsClientError::new("operation is not an outbound MLS message"));
+            }
+            if record.completed {
+                return Ok(OperationOutcome::AlreadyCompleted);
+            }
+            let ciphertext = record.result.ok_or_else(|| {
+                MlsClientError::new("pending outbound operation has no recoverable ciphertext")
+            })?;
+            Ok(OperationOutcome::Pending(ciphertext))
+        })
+    }
+
+    /// Recover an inbound operation by ID without needing the relay item to
+    /// remain in the mailbox. Once the application has acknowledged plaintext,
+    /// this returns only the persisted relay acknowledgement identity.
+    pub fn recover_inbound_application_operation(
+        &self,
+        operation_id: OperationId,
+    ) -> Result<OperationOutcome<Vec<u8>>> {
+        self.with_operation_ledger_transaction(|connection| {
+            let record = operation_store::get(connection, operation_id)?
+                .ok_or_else(|| MlsClientError::new("inbound MLS operation is not in the ledger"))?;
+            if record.kind != OperationKind::InboundApplicationMessage {
+                return Err(MlsClientError::new("operation is not an inbound MLS message"));
+            }
+            if record.completed {
+                return Ok(OperationOutcome::AlreadyCompleted);
+            }
+            if record.application_acknowledged {
+                let delivery = record.relay_delivery.ok_or_else(|| {
+                    MlsClientError::new("incomplete inbound acknowledgement has no relay identity")
+                })?;
+                return Ok(OperationOutcome::ResumeInboundRelayAcknowledgement { delivery });
+            }
+            let plaintext = record.result.ok_or_else(|| {
+                MlsClientError::new("pending inbound operation has no recoverable plaintext")
+            })?;
+            Ok(OperationOutcome::Pending(plaintext))
+        })
+    }
+
     fn process_inbound_operation(
         &mut self,
         operation_id: OperationId,
