@@ -42,7 +42,7 @@ def StrictRestoreAllowed
 theorem strict_restore_requires_trusted_backend
     (backend : AnchorBackend)
     (checkpoint snapshot : ProfileCheckpoint)
-    (allowed : StrictRestoreAllowed backend checkpoint) :
+    (allowed : StrictRestoreAllowed backend checkpoint snapshot) :
     TrustedMonotonicGeneration backend :=
   allowed.1
 
