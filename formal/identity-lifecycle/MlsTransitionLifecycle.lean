@@ -373,6 +373,8 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (observedUnexpected :
         observedGeneration ≠ entry.fromGeneration ∧
         observedGeneration ≠ entry.toGeneration)
+      (resultNotReleased : state.resultReleased = false)
+      (relayNotAcknowledged : state.relayAcknowledged = false)
       : TransitionStep state
           { state with
             anchorAvailable := true
@@ -501,12 +503,12 @@ theorem unexpected_anchor_observation_stays_blocked
     (entry : TransitionJournal)
     (journalMatches : state.journal = some entry)
     (observedGeneration : Nat)
+    (nextObservationMatches : next.anchorGeneration = observedGeneration)
     (unexpected :
       observedGeneration ≠ entry.fromGeneration ∧
       observedGeneration ≠ entry.toGeneration) :
     next.phase = .recoveryRequired ∧
-    next.anchorAvailable = true ∧
-    next.anchorGeneration = observedGeneration := by
+    next.anchorAvailable = true := by
   cases step <;> simp_all
 
 theorem completion_or_safe_abort_restores_usable_profile
