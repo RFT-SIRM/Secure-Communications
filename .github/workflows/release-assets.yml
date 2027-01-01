@@ -97,6 +97,7 @@ jobs:
               "crates/sirm-mls-client/tests/persistent_storage.rs",
               "crates/sirm-mls-client/examples/two_party.rs",
               "docs/MLS_CLIENT_PROTOTYPE.md",
+              "docs/TPM2_ANCHOR_PROTOTYPE.md",
               "docs/IDENTITY_LIFECYCLE_FORMAL_MODEL.md",
               "docs/PERSISTENT_PROFILE_LIFECYCLE.md",
               "docs/ANTI_ROLLBACK_AND_BACKUP_DECISIONS.md",
