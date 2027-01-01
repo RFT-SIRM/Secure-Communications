@@ -183,7 +183,7 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy -p sirm-mls-client --features tpm2-tss-linux --all-targets -- -D warnings
 
-      - name: Exercise NV counter transport against an isolated swtpm
+      - name: Exercise NV counter monotonicity and same-Name recreation
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/swtpm-state"
@@ -231,4 +231,41 @@ jobs:
           tpm2_nvincrement -C "$SIRM_TEST_TPM2_NV_INDEX" \
             "$SIRM_TEST_TPM2_NV_INDEX" -P "$SIRM_TEST_TPM2_NV_AUTH"
 
-          cargo test -p sirm-mls-client --features tpm2-tss-linux --test tpm2_linux
+          # Initial transport test also prints the pinned TPM Name.
+          cargo test -p sirm-mls-client --features tpm2-tss-linux \
+            --test tpm2_linux -- --nocapture 2>&1 | tee "$RUNNER_TEMP/initial-tpm-test.log"
+          expected_name="$(sed -n 's/^TPM2_NV_NAME_HEX=//p' "$RUNNER_TEMP/initial-tpm-test.log" | tail -n 1)"
+          if [ -z "$expected_name" ]; then
+            echo "The initial TPM integration test did not report its NV Name"
+            exit 1
+          fi
+
+          # Save the old counter value before deleting the index.
+          tpm2_nvread -C "$SIRM_TEST_TPM2_NV_INDEX" \
+            -P "$SIRM_TEST_TPM2_NV_AUTH" \
+            -o "$RUNNER_TEMP/previous-counter.bin" "$SIRM_TEST_TPM2_NV_INDEX"
+          previous_generation="$(python - "$RUNNER_TEMP/previous-counter.bin" <<'PY'
+          from pathlib import Path
+          import sys
+
+          raw = Path(sys.argv[1]).read_bytes()
+          if len(raw) != 8:
+              raise SystemExit(f"expected an 8-byte NV counter, received {len(raw)} bytes")
+          print(int.from_bytes(raw, "big"))
+          PY
+          )"
+
+          # TCG TPM Library Part 1 Rev 1.83 requires the first increment of a
+          # newly defined counter with the same Name to exceed every value
+          # previously held by that Name on this TPM.
+          tpm2_nvundefine -C o "$SIRM_TEST_TPM2_NV_INDEX"
+          tpm2_nvdefine -C o -g sha256 -s 8 \
+            -a "authread|authwrite|nt=counter" \
+            -p "$SIRM_TEST_TPM2_NV_AUTH" "$SIRM_TEST_TPM2_NV_INDEX"
+          tpm2_nvincrement -C "$SIRM_TEST_TPM2_NV_INDEX" \
+            "$SIRM_TEST_TPM2_NV_INDEX" -P "$SIRM_TEST_TPM2_NV_AUTH"
+
+          export SIRM_TEST_TPM2_EXPECTED_NAME_HEX="$expected_name"
+          export SIRM_TEST_TPM2_MIN_GENERATION="$previous_generation"
+          cargo test -p sirm-mls-client --features tpm2-tss-linux \
+            --test tpm2_linux -- --nocapture
