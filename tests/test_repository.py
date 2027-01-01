@@ -596,5 +596,42 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("identity lifecycle model", verification)
         self.assertIn("abstract lean 4 identity/device lifecycle model", changelog)
 
+
+    def test_persistent_profile_lifecycle_model_has_fail_closed_boundaries(self) -> None:
+        model = (ROOT / "formal" / "identity-lifecycle" / "ProfileLifecycle.lean").read_text(encoding="utf-8")
+        lakefile = (ROOT / "formal" / "identity-lifecycle" / "lakefile.toml").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github" / "workflows" / "identity-lifecycle-formal.yml").read_text(encoding="utf-8")
+        ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        design = (ROOT / "docs" / "PERSISTENT_PROFILE_LIFECYCLE.md").read_text(encoding="utf-8").lower()
+        model_docs = (ROOT / "docs" / "IDENTITY_LIFECYCLE_FORMAL_MODEL.md").read_text(encoding="utf-8").lower()
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").lower()
+
+        self.assertIn('defaultTargets = ["IdentityLifecycle", "ProfileLifecycle"]', lakefile)
+        for marker in (
+            "inductive PrepareRotation",
+            "inductive AdvanceRotationAnchor",
+            "inductive PublishRotation",
+            "inductive FinalizeRotation",
+            "inductive CrashRecovery",
+            "anchor_advance_makes_old_database_stale",
+            "anchored_crash_without_durable_stage_fails_closed",
+            "stale_snapshot_is_rejected",
+            "backup_is_blocked_during_rotation",
+            "recovery_required_profile_is_not_usable",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, model)
+        self.assertNotRegex(model, r"\\b(?:sorry|admit|axiom)\\b")
+        self.assertIn('lake-check: "paranoid"', workflow)
+        self.assertIn("axiom-audit: true", workflow)
+        self.assertIn('"docs/PERSISTENT_PROFILE_LIFECYCLE.md"', workflow)
+        self.assertIn('"formal/identity-lifecycle/ProfileLifecycle.lean"', ci)
+        self.assertIn("independently protected and monotonic", design)
+        self.assertIn("recoveryrequired", design)
+        self.assertIn("stale snapshot", design)
+        self.assertIn("profilelifecycle.lean", model_docs)
+        self.assertIn("durability flags are assumptions", model_docs)
+        self.assertIn("persistent mls profile lifecycle design", changelog)
+
 if __name__ == "__main__":
     unittest.main()
