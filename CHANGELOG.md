@@ -4,7 +4,8 @@ All notable project changes are recorded here. Dates use ISO 8601.
 
 ## [Unreleased]
 
-- Added native OS credential-store provisioning for persistent MLS profile keys, with per-profile locking, random 256-bit key generation, opaque path/identity-derived keyring account names, and fail-closed handling for missing or malformed keys on existing databases.
+- Added native OS credential-store provisioning for persistent MLS profile keys, with per-profile locking, random 256-bit key generation, opaque path/identity-derived keyring account names, and fail-closed handling for missing or malformed keys on existing databases. Existing credentials are also rejected when the database has disappeared, preventing silent profile reinitialization.
+- Added SQLite `SQLITE_OPEN_NOFOLLOW` protection and regression coverage for final-component database symlinks. Added persistent-profile source and test files to source-archive validation.
 - Added key-lifecycle regression tests using an isolated fake credential store; documented platform backends, profile-location binding, and the remaining backup, recovery, and key-rotation boundaries.
 - Added a persistent two-member MLS profile variant using the OpenMLS SQLite provider with SQLCipher whole-database page encryption, deterministic storage-key serialization, exclusive profile locking, POSIX permission checks, and transactional MLS state updates.
 - Added restart/replay, profile identity-binding, concurrent-open, ciphertext tamper, and private-file-permission regression tests. Added regression coverage for encrypted database files and wrong-key rejection. Documented that the environment-key wrapper is for development and that SQLCipher page authentication does not detect rollback to an older valid database snapshot; secure physical erasure and backup/recovery remain separate concerns.
