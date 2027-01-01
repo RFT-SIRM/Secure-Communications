@@ -1,6 +1,9 @@
 name = "SirmIdentityLifecycle"
 version = "0.1.0"
-defaultTargets = ["IdentityLifecycle"]
+defaultTargets = ["IdentityLifecycle", "ProfileLifecycle"]
 
 [[lean_lib]]
 name = "IdentityLifecycle"
+
+[[lean_lib]]
+name = "ProfileLifecycle"

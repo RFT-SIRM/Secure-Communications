@@ -66,6 +66,6 @@ The published `v0.2.0` release is identified by tag `acbfe124f9e928cb637ddb36f37
 
 For future releases, the exact commit proposed for a GitHub Release must have a successful full CI run and a completed CodeQL analysis. A successful CodeQL workflow run is not, by itself, evidence that the open-alert inventory is empty; high and critical findings must be reviewed and resolved or explicitly dispositioned before release.
 
-## Identity lifecycle formal model
+## Identity and persistent-profile lifecycle formal models
 
-The workflow at [identity-lifecycle-formal.yml](../.github/workflows/identity-lifecycle-formal.yml) checks the abstract device-enrollment/revocation model with the Lean 4.37.1 toolchain, paranoid Lake checkers, and an axiom audit. It verifies only the formal declarations and proofs in that model. It does not validate a cryptographic authorization policy, runtime refinement, or the end-to-end protocol.
+The workflow at [identity-lifecycle-formal.yml](../.github/workflows/identity-lifecycle-formal.yml) builds both abstract state models with the Lean 4.37.1 toolchain and runs paranoid Lake checkers. It then invokes the axiom audit separately for the `IdentityLifecycle` and `ProfileLifecycle` roots; the separate calls are intentional because the action auto-detects only the first Lean library by default. These checks cover formal declarations and stated transition proofs only. They do not validate a cryptographic authorization policy, platform key-store durability, SQLite filesystem synchronization, an external monotonic anchor, runtime refinement, or the end-to-end protocol.

@@ -116,6 +116,8 @@ The `sirm-mls-client` prototype:
 
 The expected `MlsCredentialPin` must come from an independently trusted source. The pin binds a BasicCredential label to a specific Ed25519 signing public key, preventing a different key from reusing the label; it does not by itself prove civil identity or device ownership. Rejected Welcome staging consumes the one-time KeyPackage private material; the client must generate a new KeyPackage rather than reuse it.
 
+The persistent profile still has no key rotation, backup/restore, or anti-rollback mechanism. SQLCipher page authentication does not detect restoration of an older valid database snapshot. The proposed lifecycle design requires an independently protected monotonic anchor and staged recovery journal, but neither is implemented or selected. Until then, the filesystem/snapshot lifecycle and the OS credential store remain trusted components; missing or inconsistent key/database state must fail closed.
+
 ## 10. Security claims policy
 
 The project will not use absolute statements such as “unbreakable”, “impossible to hack”, “server can never interfere”, or “mathematically excludes every backdoor”. Claims must identify the exact property, assumptions, tested or proven component, and residual risks.

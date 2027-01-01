@@ -32,6 +32,10 @@ The authorization proposition is indexed by the exact prior account state and re
 
 CI runs Lean 4.37.1 paranoid checks and an axiom audit. The full scope and non-claims are recorded in [Identity Lifecycle Formal Model](IDENTITY_LIFECYCLE_FORMAL_MODEL.md). These proofs do not establish that Rust or Python runtime code refines the model.
 
+### Persistent profile lifecycle model
+
+The abstract model at [formal/identity-lifecycle/ProfileLifecycle.lean](../formal/identity-lifecycle/ProfileLifecycle.lean) covers staged key rotation, external anchor advancement, DB publication, delayed old-key removal, crash recovery, backup eligibility, and snapshot freshness. It proves properties of those abstract transitions only. Durability flags are assumptions supplied by a future platform/storage layer; they do not prove that the OS key store, SQLCipher, SQLite WAL, atomic file replacement, or external monotonic anchor behaves as modeled. The unresolved anchor granularity is material: strict anti-rollback of MLS replay state requires the trusted checkpoint to cover every relevant durable state transition, or a narrower rollback guarantee must be stated.
+
 ## 3. ARITHION
 
 ARITHION may be used for typed exact computations and its explicitly supported proof-object calculus. Its current proof kernel is a bounded rational-equality calculus. It is not a universal theorem prover, and it does not automatically prove properties of arbitrary application code or cryptographic implementations.
