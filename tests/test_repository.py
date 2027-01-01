@@ -391,6 +391,31 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("sirm_mls_storage_key_hex", docs)
         self.assertIn("not part of the v0.2.0 archive", passport)
 
+    def test_mls_credential_pinning_binds_identity_label_to_signature_key(self) -> None:
+        source = (ROOT / "crates" / "sirm-mls-client" / "src" / "lib.rs").read_text(encoding="utf-8")
+        unit_tests = (ROOT / "crates" / "sirm-mls-client" / "tests" / "two_party.rs").read_text(encoding="utf-8")
+        persistent_tests = (ROOT / "crates" / "sirm-mls-client" / "tests" / "persistent_storage.rs").read_text(encoding="utf-8")
+        documentation = (ROOT / "docs" / "MLS_CLIENT_PROTOTYPE.md").read_text(encoding="utf-8").lower()
+        for marker in (
+            "pub struct MlsCredentialPin",
+            "pub fn credential_pin(&self)",
+            "peer_leaf.signature_key().as_slice()",
+            "inviter_leaf.signature_key().as_slice()",
+            "expected_peer.identity()",
+            "expected_inviter.identity()",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, source)
+        for marker in (
+            "key_package_requires_matching_identity_and_signature_key",
+            "welcome_requires_matching_identity_and_signature_key",
+        ):
+            with self.subTest(test=marker):
+                self.assertIn(marker, unit_tests)
+        self.assertIn("persistent_profiles_reject_credential_label_reuse_with_different_keys", persistent_tests)
+        self.assertIn("does not authenticate that tuple", documentation)
+        self.assertIn("does not implement an authentication service", documentation)
+
     def test_persistent_mls_profile_open_defaults_to_native_credential_store(self) -> None:
         source = (ROOT / "crates" / "sirm-mls-client" / "src" / "lib.rs").read_text(encoding="utf-8")
         start = source.index("impl PersistentMlsClient {")

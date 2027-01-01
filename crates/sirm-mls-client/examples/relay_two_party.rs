@@ -32,6 +32,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut alice = MlsClient::new(b"alice-device-1")?;
     let mut bob = MlsClient::new(b"bob-device-1")?;
+    let alice_pin = alice.credential_pin()?;
+    let bob_pin = bob.credential_pin()?;
+
+    // This local example exchanges public pins directly. A deployed client
+    // must authenticate them through its independent contact-verification flow.
 
     // Bob's signed public KeyPackage is carried as an opaque relay envelope.
     let bob_key_package = bob.create_key_package()?;
@@ -42,7 +47,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     )?;
     let received_key_package = receive_one(&relay, &alice_reader, 0)?;
     let invitation =
-        alice.create_group_and_invite(&received_key_package.envelope, b"bob-device-1")?;
+        alice.create_group_and_invite(&received_key_package.envelope, &bob_pin)?;
     relay.acknowledge(&alice_reader, received_key_package.sequence)?;
 
     // Welcome establishes Bob's initial group state. The creator has already
@@ -53,7 +58,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "00000000000000000000000000000002",
     )?;
     let received_welcome = receive_one(&relay, &bob_reader, 0)?;
-    bob.join_group(&received_welcome.envelope, b"alice-device-1")?;
+    bob.join_group(&received_welcome.envelope, &alice_pin)?;
     relay.acknowledge(&bob_reader, received_welcome.sequence)?;
 
     // Application messages are MLS-encrypted before they reach the relay.

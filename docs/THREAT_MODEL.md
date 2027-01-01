@@ -103,8 +103,8 @@ These controls are specific to the relay transport code. They do not authenticat
 ## 9. Experimental MLS client residual risks
 
 The `sirm-mls-client` prototype:
-- validates incoming KeyPackages through OpenMLS and checks the credential label against an expected identity value;
-- validates the Welcome and compares its verified sender credential label to an expected inviter label;
+- validates incoming KeyPackages through OpenMLS and compares both the BasicCredential identity bytes and Ed25519 signing public key against a caller-supplied `MlsCredentialPin`;
+- validates the Welcome and compares both values in its verified sender leaf against the expected inviter pin;
 - uses the classical RFC 9420 MTI ciphersuite, not a post-quantum profile;
 - retains an in-memory provider for isolated tests and adds a persistent profile based on the upstream OpenMLS SQLite provider;
 - uses SQLCipher to encrypt and authenticate SQLite database pages, performs MLS state changes and metadata updates in one SQLite transaction, and locks each profile against concurrent opens;
@@ -114,7 +114,7 @@ The `sirm-mls-client` prototype:
 - has a bounded relay HTTP adapter and a CI example for a relay-backed two-member exchange, but administrator-based mailbox provisioning is only a test harness, not authenticated device enrollment;
 - still lacks a trusted Authentication Service/contact-verification ceremony, complete membership/commit policy, offline KeyPackage discovery, full Delivery Service operation, and independent interoperability/security review.
 
-The expected credential-label value must come from an independently trusted source. Label equality itself is not a proof of civil identity or device ownership. Rejected Welcome staging consumes the one-time KeyPackage private material; the client must generate a new KeyPackage rather than reuse it.
+The expected `MlsCredentialPin` must come from an independently trusted source. The pin binds a BasicCredential label to a specific Ed25519 signing public key, preventing a different key from reusing the label; it does not by itself prove civil identity or device ownership. Rejected Welcome staging consumes the one-time KeyPackage private material; the client must generate a new KeyPackage rather than reuse it.
 
 ## 10. Security claims policy
 

@@ -4,7 +4,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use sirm_mls_client::PersistentMlsClient;
+use sirm_mls_client::{MlsCredentialPin, PersistentMlsClient};
 
 const TEST_STORAGE_KEY: [u8; 32] = [0x42; 32];
 
@@ -64,11 +64,13 @@ fn persistent_profiles_resume_group_state_and_ratchets_after_restart() {
     let mut bob =
         open_profile(&bob_directory, b"bob-device-1").expect("create persistent Bob profile");
 
+    let alice_pin = alice.credential_pin().expect("export Alice credential pin");
+    let bob_pin = bob.credential_pin().expect("export Bob credential pin");
     let bob_key_package = bob.create_key_package().expect("create Bob KeyPackage");
     let invitation = alice
-        .create_group_and_invite(&bob_key_package, b"bob-device-1")
+        .create_group_and_invite(&bob_key_package, &bob_pin)
         .expect("create group and invite Bob");
-    bob.join_group(&invitation.welcome, b"alice-device-1")
+    bob.join_group(&invitation.welcome, &alice_pin)
         .expect("join Bob");
 
     assert_eq!(alice.member_count().expect("Alice group"), 2);
@@ -102,6 +104,8 @@ fn persistent_profiles_resume_group_state_and_ratchets_after_restart() {
 
     assert_eq!(alice.member_count().expect("restored Alice group"), 2);
     assert_eq!(bob.member_count().expect("restored Bob group"), 2);
+    assert_eq!(alice.credential_pin().expect("restored Alice pin"), alice_pin);
+    assert_eq!(bob.credential_pin().expect("restored Bob pin"), bob_pin);
 
     assert!(
         bob.process_application_message(&first_from_alice).is_err(),
@@ -137,21 +141,68 @@ fn rejected_welcome_consumes_one_time_key_package() {
         open_profile(&alice_directory, b"alice-device-1").expect("create Alice profile");
     let mut bob = open_profile(&bob_directory, b"bob-device-1").expect("create Bob profile");
 
+    let alice_pin = alice.credential_pin().expect("export Alice pin");
+    let bob_pin = bob.credential_pin().expect("export Bob pin");
     let bob_key_package = bob.create_key_package().expect("create Bob KeyPackage");
     let invitation = alice
-        .create_group_and_invite(&bob_key_package, b"bob-device-1")
+        .create_group_and_invite(&bob_key_package, &bob_pin)
         .expect("create group and invite Bob");
+    let wrong_label_pin = MlsCredentialPin::new(
+        b"unexpected-inviter",
+        alice_pin.signature_public_key(),
+    )
+    .expect("construct wrong inviter pin");
 
     assert!(
-        bob.join_group(&invitation.welcome, b"unexpected-inviter")
+        bob.join_group(&invitation.welcome, &wrong_label_pin)
             .is_err(),
-        "the wrong expected inviter must be rejected"
+        "the wrong expected inviter identity must be rejected"
     );
     assert!(
-        bob.join_group(&invitation.welcome, b"alice-device-1")
+        bob.join_group(&invitation.welcome, &alice_pin)
             .is_err(),
         "the KeyPackage consumed while staging a rejected Welcome must not be reusable"
     );
+}
+
+#[test]
+fn persistent_profiles_reject_credential_label_reuse_with_different_keys() {
+    let alice_directory = TestDirectory::new();
+    let bob_directory = TestDirectory::new();
+    let impostor_bob_directory = TestDirectory::new();
+    let impostor_alice_directory = TestDirectory::new();
+    let expected_alice_directory = TestDirectory::new();
+    let bob_receiver_directory = TestDirectory::new();
+
+    let mut alice = open_profile(&alice_directory, b"alice-device-1").expect("open Alice");
+    let bob = open_profile(&bob_directory, b"bob-device-1").expect("open Bob");
+    let mut impostor_bob = open_profile(&impostor_bob_directory, b"bob-device-1")
+        .expect("open same-label Bob impostor");
+    let bob_pin = bob.credential_pin().expect("export real Bob pin");
+    let impostor_key_package = impostor_bob
+        .create_key_package()
+        .expect("create impostor KeyPackage");
+    assert!(alice
+        .create_group_and_invite(&impostor_key_package, &bob_pin)
+        .is_err());
+
+    let expected_alice = open_profile(&expected_alice_directory, b"alice-device-1")
+        .expect("create expected Alice");
+    let expected_alice_pin = expected_alice.credential_pin().expect("export expected Alice pin");
+    let mut impostor_alice = open_profile(&impostor_alice_directory, b"alice-device-1")
+        .expect("open same-label Alice impostor");
+    let mut bob_receiver = open_profile(&bob_receiver_directory, b"bob-device-1")
+        .expect("create Bob receiver profile");
+    let bob_receiver_pin = bob_receiver.credential_pin().expect("export Bob receiver pin");
+    let key_package = bob_receiver
+        .create_key_package()
+        .expect("create receiver KeyPackage");
+    let forged_welcome = impostor_alice
+        .create_group_and_invite(&key_package, &bob_receiver_pin)
+        .expect("create cryptographically valid Welcome from impostor");
+    assert!(bob_receiver
+        .join_group(&forged_welcome.welcome, &expected_alice_pin)
+        .is_err());
 }
 
 #[test]

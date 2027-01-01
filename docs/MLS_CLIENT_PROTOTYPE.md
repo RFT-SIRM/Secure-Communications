@@ -4,7 +4,7 @@
 
 This post-v0.2.0 development increment introduces an isolated, standards-based client-side MLS prototype. It is a standalone Rust crate at `crates/sirm-mls-client`, built on OpenMLS 0.10.0 and the MLS protocol specified by RFC 9420. It demonstrates end-to-end protected application messages inside a two-member MLS group, but it does not yet constitute the approved one-to-one Signal/PQXDH session profile or a complete messaging client.
 
-The prototype creates a two-member MLS group, validates the incoming KeyPackage signature and protocol profile, checks the peer's credential label against an independently supplied expected identity, stages and checks the Welcome sender credential, and encrypts/authenticates application messages in both directions. A separate bounded Rust HTTP adapter submits and polls opaque envelopes through the existing relay; the CI integration example sends the KeyPackage, Welcome, and encrypted application messages through a locally started instance of the actual Python relay. A persistent-profile variant stores OpenMLS state in SQLCipher-encrypted SQLite pages, uses deterministic JSON serialization for OpenMLS lookup keys and values, and commits MLS state transitions transactionally. This remains an implementation increment, not a change to the final one-to-one protocol decision recorded in [Protocol Selection](PROTOCOL_SELECTION.md).
+The prototype creates a two-member MLS group, validates the incoming KeyPackage signature and protocol profile, and checks both its BasicCredential identity bytes and Ed25519 signature public key against an independently supplied `MlsCredentialPin`. It applies the same two-part comparison to the verified Welcome sender before importing the group, then encrypts/authenticates application messages in both directions. A separate bounded Rust HTTP adapter submits and polls opaque envelopes through the existing relay; the CI integration example sends the KeyPackage, Welcome, and encrypted application messages through a locally started instance of the actual Python relay. A persistent-profile variant stores OpenMLS state in SQLCipher-encrypted SQLite pages, uses deterministic JSON serialization for OpenMLS lookup keys and values, and commits MLS state transitions transactionally. This remains an implementation increment, not a change to the final one-to-one protocol decision recorded in [Protocol Selection](PROTOCOL_SELECTION.md).
 
 This is experimental code. It is not a functional messenger, a production-ready E2EE client, or an independently audited integration.
 
@@ -28,10 +28,10 @@ The upstream security review status and vulnerability remediation must be evalua
 
 - Generates a separate Ed25519 signing key pair and BasicCredential for each local test client.
 - Generates a signed MLS KeyPackage for the joining client and parses it into OpenMLS's untrusted input type before validating its signature, protocol version, and ciphersuite.
-- Compares the validated peer credential label with an identity value supplied by the calling application's trusted contact/directory layer.
+- Compares both the validated peer credential label and its Ed25519 signature public key with a caller-supplied `MlsCredentialPin` obtained from an independently trusted contact/directory layer.
 - Creates a group and adds the joining client's KeyPackage.
 - Serializes a Commit for delivery to existing members and a Welcome for the joining member.
-- Stages the Welcome, checks its verified sender credential against the expected inviter label, then joins the new client and enables the Ratchet Tree Extension.
+- Stages the Welcome, checks both the verified sender credential label and Ed25519 signature public key against the expected inviter pin, then joins the new client and enables the Ratchet Tree Extension.
 - Encrypts and authenticates private application messages with OpenMLS; public MLS wire messages and control contents are not accepted as application payloads.
 - Rejects malformed, oversized, tampered, and replayed application messages.
 - Bounds MLS wire messages to 256 KiB and enforces the 128 KiB application payload limit on both send and receive, leaving room below the relay's 256 KiB envelope limit.
@@ -40,9 +40,13 @@ The Rust CI workflow runs format checks, Clippy, the tests, and the runnable two
 
 ## Important gaps and security boundaries
 
-### Identity labels require an external trust anchor
+### Credential pins require an external trust anchor
 
-A BasicCredential carries an identity byte string and a signature key. A valid MLS signature proves possession of the corresponding signing key; it does not prove that the key belongs to a particular person or device. This prototype compares validated KeyPackage and Welcome credential labels against expected bytes supplied by its caller. That check only has meaning when the expected bytes came from an independently authenticated directory or a user-verified contact ceremony. The prototype does not implement an Authentication Service, enrollment, key transparency, or the contact-verification ceremony and must not silently trust a display name, account handle, or relay mailbox token as identity proof.
+A BasicCredential contains an identity byte string and a signature public key, but the MLS protocol does not define an authentication service that binds the label to a real person or device. OpenMLS verifies the KeyPackage and Welcome signatures; that proves possession of the corresponding signing keys, not that a key belongs to the person named by a credential label.
+
+The client therefore requires an `MlsCredentialPin` containing both the exact BasicCredential identity bytes and the 32-byte Ed25519 signing public key. `create_group_and_invite` checks both values in the validated KeyPackage leaf. `join_group` checks both values in the verified Welcome sender leaf before importing the group. Reusing a legitimate label with a different signing key is rejected at both boundaries. `MlsClient::credential_pin()` exports a client's public tuple; it does not authenticate that tuple or prove a natural-person identity.
+
+The expected pin must be obtained through an independently authenticated directory or a user-verified out-of-band contact ceremony. This prototype does not implement an Authentication Service, device enrollment, key transparency, or the contact-verification ceremony itself. A display name, account handle, email address, or relay mailbox token must not be trusted as identity proof.
 
 ### Persistent profile storage
 
@@ -60,7 +64,7 @@ SQLCipher also encrypts database pages written to WAL/journal files, but WAL fil
 
 Each persistent MLS operation and the corresponding profile metadata update use the same SQLite connection and transaction. If an operation fails after mutating an in-memory group, the transaction is rolled back and the group is reloaded from persisted state before the client can continue. Tests cover two-party state restoration after client shutdown/reopen, retained replay protection, post-restart message exchange, identity binding, database-wide page encryption/authentication, and profile locking.
 
-The default `MlsClient::new` remains an in-memory test provider; it does not persist state. OpenMLS treats its `StorageProvider` as trusted. Its forward-secrecy model depends on storage providers correctly deleting obsolete key material without retaining copies. The SQLite backend still requires independent review of deletion semantics and interactions with WAL, backups, filesystem snapshots, and recovery. Welcome staging consumes the one-time KeyPackage private material; if the application rejects the staged inviter identity, that KeyPackage must be discarded and replenished.
+The default `MlsClient::new` remains an in-memory test provider; it does not persist state. OpenMLS treats its `StorageProvider` as trusted. Its forward-secrecy model depends on storage providers correctly deleting obsolete key material without retaining copies. The SQLite backend still requires independent review of deletion semantics and interactions with WAL, backups, filesystem snapshots, and recovery. Welcome staging consumes the one-time KeyPackage private material; if the application rejects the staged inviter pin, that KeyPackage must be discarded and replenished.
 
 ### Control messages are not a complete membership service
 
