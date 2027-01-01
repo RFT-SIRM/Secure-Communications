@@ -157,10 +157,7 @@ where
     /// If read-back itself fails, return OutcomeUnknown. The caller must
     /// keep the profile unavailable until an independent read resolves the
     /// exact counter value. It must not replay the increment blindly.
-    pub fn advance_exactly_one(
-        &mut self,
-        expected: u64,
-    ) -> Result<AdvanceReceipt, AnchorError> {
+    pub fn advance_exactly_one(&mut self, expected: u64) -> Result<AdvanceReceipt, AnchorError> {
         let target = expected
             .checked_add(1)
             .ok_or(AnchorError::GenerationExhausted)?;
@@ -362,8 +359,7 @@ mod tests {
 
     #[test]
     fn preexisting_generation_mismatch_never_issues_increment() {
-        let mut counter =
-            MonotonicCounter::new(FakeCounter::new(13, IncrementBehavior::Apply));
+        let mut counter = MonotonicCounter::new(FakeCounter::new(13, IncrementBehavior::Apply));
 
         assert_eq!(
             counter.advance_exactly_one(12),
@@ -392,8 +388,7 @@ mod tests {
 
     #[test]
     fn failed_read_back_after_an_increment_returns_outcome_unknown() {
-        let fake = FakeCounter::new(30, IncrementBehavior::ApplyThenLoseResponse)
-            .fail_on_read(2);
+        let fake = FakeCounter::new(30, IncrementBehavior::ApplyThenLoseResponse).fail_on_read(2);
         let mut counter = MonotonicCounter::new(fake);
 
         assert!(matches!(
@@ -444,10 +439,8 @@ mod tests {
 
     #[test]
     fn exhausted_generation_does_not_issue_a_command() {
-        let mut counter = MonotonicCounter::new(FakeCounter::new(
-            u64::MAX,
-            IncrementBehavior::Apply,
-        ));
+        let mut counter =
+            MonotonicCounter::new(FakeCounter::new(u64::MAX, IncrementBehavior::Apply));
 
         assert_eq!(
             counter.advance_exactly_one(u64::MAX),
