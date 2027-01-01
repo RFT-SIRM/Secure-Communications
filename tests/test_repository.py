@@ -553,5 +553,44 @@ class RepositoryStructureTests(unittest.TestCase):
             r"uses:\s+actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
         )
 
+
+    def test_identity_lifecycle_formal_model_has_explicit_proof_boundaries(self) -> None:
+        model = (ROOT / "formal" / "identity-lifecycle" / "IdentityLifecycle.lean").read_text(encoding="utf-8")
+        toolchain = (ROOT / "formal" / "identity-lifecycle" / "lean-toolchain").read_text(encoding="utf-8")
+        lakefile = (ROOT / "formal" / "identity-lifecycle" / "lakefile.toml").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github" / "workflows" / "identity-lifecycle-formal.yml").read_text(encoding="utf-8")
+        manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8")
+        ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        design = (ROOT / "docs" / "IDENTITY_AND_DEVICE_ENROLLMENT.md").read_text(encoding="utf-8").lower()
+        model_docs = (ROOT / "docs" / "IDENTITY_LIFECYCLE_FORMAL_MODEL.md").read_text(encoding="utf-8").lower()
+        verification = (ROOT / "docs" / "VERIFICATION_STRATEGY.md").read_text(encoding="utf-8").lower()
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").lower()
+
+        self.assertEqual(toolchain.strip(), "leanprover/lean4:v4.37.1")
+        self.assertIn('name = "IdentityLifecycle"', lakefile)
+        for marker in (
+            "inductive EnrollmentTransition",
+            "inductive RevocationTransition",
+            "enrollment_preserves_invariant",
+            "revocation_preserves_invariant",
+            "stale_enrollment_is_rejected",
+            "expired_enrollment_is_rejected",
+            "replayed_enrollment_nonce_is_rejected",
+            "revoked_trust_is_absorbing",
+            "PolicyApproval",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, model)
+        self.assertNotRegex(model, r"\\b(?:sorry|admit|axiom)\\b")
+        self.assertIn('lake-check: "paranoid"', workflow)
+        self.assertIn("axiom-audit: true", workflow)
+        self.assertIn("formal/identity-lifecycle/IdentityLifecycle.lean", manifest)
+        self.assertIn('"formal/identity-lifecycle/IdentityLifecycle.lean"', ci)
+        self.assertIn("identity lifecycle formal model", design)
+        self.assertIn("policyapproval", model_docs)
+        self.assertIn("does not prove", model_docs)
+        self.assertIn("identity lifecycle model", verification)
+        self.assertIn("abstract lean 4 identity/device lifecycle model", changelog)
+
 if __name__ == "__main__":
     unittest.main()
