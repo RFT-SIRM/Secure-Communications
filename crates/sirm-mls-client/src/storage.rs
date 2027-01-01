@@ -82,7 +82,6 @@ struct ClientMetadataVersion {
 
 pub(crate) const PROFILE_METADATA_SCHEMA: u32 = 2;
 
-
 /// SQLite-backed provider that shares one connection with OpenMLS operations.
 ///
 /// The shared connection allows the client to wrap each MLS state transition
