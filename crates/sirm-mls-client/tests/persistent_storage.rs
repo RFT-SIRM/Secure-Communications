@@ -55,6 +55,56 @@ impl Drop for TestDirectory {
     }
 }
 
+fn rewrite_profile_generation(directory: &TestDirectory, generation: u64) {
+    let canonical_directory =
+        fs::canonicalize(directory.path()).expect("canonicalize profile directory");
+    let database = canonical_directory.join("mls-state.sqlite3");
+    let connection = Connection::open_with_flags(
+        database,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .expect("open SQLCipher profile for generation-overflow fixture");
+
+    let key_hex = TEST_STORAGE_KEY
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    connection
+        .execute_batch(&format!("PRAGMA key = \"x'{key_hex}'\";"))
+        .expect("key SQLCipher generation-overflow fixture");
+
+    let payload: Vec<u8> = connection
+        .query_row(
+            "SELECT payload FROM sirm_mls_client_metadata WHERE singleton = 1",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read profile metadata");
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&payload).expect("parse profile metadata");
+    let object = value
+        .as_object_mut()
+        .expect("profile metadata must be a JSON object");
+    assert_eq!(
+        object
+            .get("schema_version")
+            .and_then(serde_json::Value::as_u64),
+        Some(2),
+        "generation fixture requires schema-v2 metadata"
+    );
+    object.insert(
+        "state_generation".to_owned(),
+        serde_json::Value::from(generation),
+    );
+    let updated_payload = serde_json::to_vec(&value).expect("serialize profile metadata");
+    connection
+        .execute(
+            "UPDATE sirm_mls_client_metadata SET payload = ?1 WHERE singleton = 1",
+            [updated_payload],
+        )
+        .expect("write generation-overflow fixture");
+}
+
 fn rewrite_profile_metadata_as_schema_v1(directory: &TestDirectory) {
     // Match the production profile opener: macOS may expose the temporary
     // directory through an alias such as /var/folders. Reopen the physical
@@ -238,6 +288,69 @@ fn persistent_profile_local_generation_tracks_committed_operations_and_survives_
     let bob = open_profile(&bob_directory, b"bob-generation").expect("reopen Bob profile");
     assert_eq!(alice.local_state_generation().expect("Alice generation"), 2);
     assert_eq!(bob.local_state_generation().expect("Bob generation"), 4);
+}
+
+#[test]
+fn generation_exhaustion_rolls_back_inbound_ratchet_before_plaintext_release() {
+    let alice_directory = TestDirectory::new();
+    let bob_directory = TestDirectory::new();
+
+    let mut alice = open_profile(&alice_directory, b"alice-overflow").expect("open Alice");
+    let mut bob = open_profile(&bob_directory, b"bob-overflow").expect("open Bob");
+    let alice_pin = alice.credential_pin().expect("Alice credential pin");
+    let bob_pin = bob.credential_pin().expect("Bob credential pin");
+    let key_package = bob.create_key_package().expect("create Bob KeyPackage");
+    let invitation = alice
+        .create_group_and_invite(&key_package, &bob_pin)
+        .expect("create group and invite Bob");
+    bob.join_group(&invitation.welcome, &alice_pin)
+        .expect("join Bob");
+
+    let inbound = bob
+        .create_application_message(b"deliver only after a committed receive")
+        .expect("create Bob application message");
+    drop(alice);
+
+    rewrite_profile_generation(&alice_directory, u64::MAX);
+
+    let mut alice =
+        open_profile(&alice_directory, b"alice-overflow").expect("reopen Alice at max generation");
+    assert_eq!(
+        alice.local_state_generation().expect("Alice generation"),
+        u64::MAX
+    );
+    assert!(
+        alice.process_application_message(&inbound).is_err(),
+        "a generation-overflow failure must not release plaintext"
+    );
+    assert_eq!(
+        alice
+            .local_state_generation()
+            .expect("generation after failed receive"),
+        u64::MAX,
+        "an uncommitted receive must not change the durable generation"
+    );
+    drop(alice);
+
+    // Restore one local generation slot so the same authenticated MLS message
+    // can prove that the failed receive rolled back the ratchet/replay state.
+    rewrite_profile_generation(&alice_directory, u64::MAX - 1);
+
+    let mut alice = open_profile(&alice_directory, b"alice-overflow")
+        .expect("reopen Alice after restoring one generation slot");
+    assert_eq!(
+        alice
+            .process_application_message(&inbound)
+            .expect("retry the same message after the failed transaction"),
+        b"deliver only after a committed receive",
+        "the failed receive must not consume the MLS message generation"
+    );
+    assert_eq!(
+        alice
+            .local_state_generation()
+            .expect("committed generation"),
+        u64::MAX
+    );
 }
 
 #[test]
