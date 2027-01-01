@@ -16,16 +16,19 @@ use std::{
 };
 
 use fs2::FileExt;
+use keyring::{Entry, Error as KeyringError};
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_sqlite_storage::{Codec, SqliteStorageProvider};
 use openmls_traits::OpenMlsProvider as OpenMlsProviderTrait;
 use rusqlite::Connection;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::{MlsClientError, Result};
 
 const KEY_ENVIRONMENT_VARIABLE: &str = "SIRM_MLS_STORAGE_KEY_HEX";
+const KEYRING_SERVICE: &str = "com.rft-sirm.secure-communications.mls-profile";
 const METADATA_TABLE: &str = "sirm_mls_client_metadata";
 const MAX_METADATA_BYTES: usize = 4096;
 
@@ -88,21 +91,34 @@ impl SqliteMlsProvider {
     /// On POSIX, the directory must be mode 0700 and the database file mode
     /// 0600. On Windows, use a per-user directory with a restrictive ACL.
     pub(crate) fn open(data_directory: &Path, storage_key: &[u8; 32]) -> Result<Self> {
-        prepare_private_directory(data_directory).map_err(MlsClientError::new)?;
+        let lock_file = lock_profile(data_directory)?;
+        Self::open_locked(data_directory, storage_key, lock_file)
+    }
 
-        let lock_path = data_directory.join("mls-profile.lock");
-        prepare_private_file(&lock_path).map_err(MlsClientError::new)?;
-        let lock_file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&lock_path)
-            .map_err(MlsClientError::new)?;
-        lock_file.try_lock_exclusive().map_err(|error| {
-            MlsClientError::new(format!(
-                "MLS profile is already open in another process or cannot be locked: {error}"
-            ))
-        })?;
+    /// Open a profile using a random key held in the operating-system credential store.
+    ///
+    /// The caller must provide a stable profile directory and identity label. The
+    /// directory and identity are hashed into an opaque credential account name;
+    /// neither value is stored as keyring metadata. The per-profile lock is acquired
+    /// before the credential is read or created, preventing concurrent first-open
+    /// operations from racing to replace one another's key.
+    pub(crate) fn open_with_system_keyring(
+        data_directory: &Path,
+        identity: &[u8],
+    ) -> Result<Self> {
+        let lock_file = lock_profile(data_directory)?;
+        let database_exists = profile_database_exists(data_directory)?;
+        let account = profile_keyring_account(data_directory, identity)?;
+        let storage_key =
+            load_or_create_profile_key(&NativeSystemKeyring, &account, database_exists)?;
+        Self::open_locked(data_directory, &storage_key, lock_file)
+    }
 
+    fn open_locked(
+        data_directory: &Path,
+        storage_key: &[u8; 32],
+        lock_file: File,
+    ) -> Result<Self> {
         let database_path = data_directory.join("mls-state.sqlite3");
         let new_database = prepare_private_file(&database_path).map_err(MlsClientError::new)?;
 
@@ -247,6 +263,112 @@ impl OpenMlsProviderTrait for SqliteMlsProvider {
 
     fn rand(&self) -> &Self::RandProvider {
         self.crypto.rand()
+    }
+}
+
+trait ProfileKeyStore {
+    fn get_secret(&self, account: &str) -> Result<Option<Zeroizing<Vec<u8>>>>;
+    fn set_secret(&self, account: &str, secret: &[u8]) -> Result<()>;
+}
+
+struct NativeSystemKeyring;
+
+impl ProfileKeyStore for NativeSystemKeyring {
+    fn get_secret(&self, account: &str) -> Result<Option<Zeroizing<Vec<u8>>>> {
+        let entry = Entry::new(KEYRING_SERVICE, account)
+            .map_err(|_| MlsClientError::new("operating-system credential store is unavailable"))?;
+        match entry.get_secret() {
+            Ok(secret) => Ok(Some(Zeroizing::new(secret))),
+            Err(KeyringError::NoEntry) => Ok(None),
+            Err(_) => Err(MlsClientError::new(
+                "could not read the MLS profile key from the operating-system credential store",
+            )),
+        }
+    }
+
+    fn set_secret(&self, account: &str, secret: &[u8]) -> Result<()> {
+        let entry = Entry::new(KEYRING_SERVICE, account)
+            .map_err(|_| MlsClientError::new("operating-system credential store is unavailable"))?;
+        entry.set_secret(secret).map_err(|_| {
+            MlsClientError::new(
+                "could not save the MLS profile key in the operating-system credential store",
+            )
+        })
+    }
+}
+
+fn lock_profile(data_directory: &Path) -> Result<File> {
+    prepare_private_directory(data_directory).map_err(MlsClientError::new)?;
+
+    let lock_path = data_directory.join("mls-profile.lock");
+    prepare_private_file(&lock_path).map_err(MlsClientError::new)?;
+    let lock_file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .map_err(MlsClientError::new)?;
+    lock_file.try_lock_exclusive().map_err(|error| {
+        MlsClientError::new(format!(
+            "MLS profile is already open in another process or cannot be locked: {error}"
+        ))
+    })?;
+    Ok(lock_file)
+}
+
+fn profile_database_exists(data_directory: &Path) -> Result<bool> {
+    let database_path = data_directory.join("mls-state.sqlite3");
+    match fs::symlink_metadata(database_path) {
+        Ok(metadata) => {
+            validate_private_file_metadata(&metadata).map_err(MlsClientError::new)?;
+            Ok(true)
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(MlsClientError::new(error)),
+    }
+}
+
+fn profile_keyring_account(data_directory: &Path, identity: &[u8]) -> Result<String> {
+    let canonical_directory =
+        fs::canonicalize(data_directory).map_err(MlsClientError::new)?;
+    let path_bytes = canonical_directory.as_os_str().as_encoded_bytes();
+
+    let mut digest = Sha256::new();
+    digest.update(b"RFT-SIRM/Secure-Communications/MLS-profile-key/v1\0");
+    digest.update((path_bytes.len() as u64).to_be_bytes());
+    digest.update(path_bytes);
+    digest.update((identity.len() as u64).to_be_bytes());
+    digest.update(identity);
+
+    Ok(format!("profile-v1-{:x}", digest.finalize()))
+}
+
+fn load_or_create_profile_key(
+    store: &impl ProfileKeyStore,
+    account: &str,
+    database_exists: bool,
+) -> Result<Zeroizing<[u8; 32]>> {
+    match store.get_secret(account)? {
+        Some(secret) => {
+            if secret.len() != 32 {
+                return Err(MlsClientError::new(
+                    "the stored MLS profile key has an invalid length; refusing to replace it",
+                ));
+            }
+            let mut key = Zeroizing::new([0_u8; 32]);
+            key[..].copy_from_slice(secret.as_slice());
+            Ok(key)
+        }
+        None if database_exists => Err(MlsClientError::new(
+            "the MLS profile key is missing from the operating-system credential store; refusing to reinitialize the existing database",
+        )),
+        None => {
+            let mut key = Zeroizing::new([0_u8; 32]);
+            getrandom::fill(&mut key[..]).map_err(|_| {
+                MlsClientError::new("the operating-system cryptographic random generator failed")
+            })?;
+            store.set_secret(account, &key[..])?;
+            Ok(key)
+        }
     }
 }
 
@@ -428,5 +550,65 @@ mod tests {
         let decoded: (String, Vec<u8>) =
             SqliteJsonCodec::from_slice(&first).expect("deserialize value");
         assert_eq!(decoded, value);
+    }
+
+    #[derive(Default)]
+    struct FakeProfileKeyStore(std::cell::RefCell<std::collections::HashMap<String, Vec<u8>>>);
+
+    impl ProfileKeyStore for FakeProfileKeyStore {
+        fn get_secret(&self, account: &str) -> Result<Option<Zeroizing<Vec<u8>>>> {
+            Ok(self
+                .0
+                .borrow()
+                .get(account)
+                .cloned()
+                .map(Zeroizing::new))
+        }
+
+        fn set_secret(&self, account: &str, secret: &[u8]) -> Result<()> {
+            self.0.borrow_mut().insert(account.to_owned(), secret.to_vec());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn system_key_store_creates_once_and_reuses_the_same_profile_key() {
+        let store = FakeProfileKeyStore::default();
+        let first = load_or_create_profile_key(&store, "profile-account", false)
+            .expect("create a new profile key");
+        assert_eq!(first.len(), 32);
+
+        let second = load_or_create_profile_key(&store, "profile-account", false)
+            .expect("reuse the stored profile key");
+        assert_eq!(&first[..], &second[..]);
+        assert_eq!(store.0.borrow().len(), 1);
+    }
+
+    #[test]
+    fn missing_key_for_existing_database_fails_without_creating_a_replacement() {
+        let store = FakeProfileKeyStore::default();
+        assert!(load_or_create_profile_key(&store, "existing-profile", true).is_err());
+        assert!(store.0.borrow().is_empty());
+    }
+
+    #[test]
+    fn malformed_saved_key_is_rejected_without_overwriting_it() {
+        let store = FakeProfileKeyStore::default();
+        store.0.borrow_mut().insert("bad-profile".to_owned(), vec![7; 31]);
+
+        assert!(load_or_create_profile_key(&store, "bad-profile", false).is_err());
+        assert_eq!(store.0.borrow().get("bad-profile").unwrap(), &vec![7; 31]);
+    }
+
+    #[test]
+    fn keyring_account_is_stable_and_does_not_embed_the_identity_label() {
+        let directory = std::env::temp_dir();
+        let identity = b"private-identity-label";
+        let first = profile_keyring_account(&directory, identity).expect("derive account");
+        let second = profile_keyring_account(&directory, identity).expect("derive account again");
+
+        assert_eq!(first, second);
+        assert!(first.starts_with("profile-v1-"));
+        assert!(!first.contains("private-identity-label"));
     }
 }
