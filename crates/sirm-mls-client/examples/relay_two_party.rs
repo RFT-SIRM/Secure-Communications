@@ -22,6 +22,17 @@ fn receive_one(
         .ok_or_else(|| std::io::Error::other("expected one relay envelope").into())
 }
 
+fn encode_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut encoded = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let byte = *byte;
+        encoded.push(HEX[(byte >> 4) as usize] as char);
+        encoded.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    encoded
+}
+
 struct TemporaryProfile(PathBuf);
 
 impl TemporaryProfile {
@@ -31,7 +42,7 @@ impl TemporaryProfile {
         let path = std::env::temp_dir().join(format!(
             "sirm-mls-relay-{}-{}",
             std::process::id(),
-            hex::encode(suffix)
+            encode_hex(&suffix)
         ));
 
         let mut builder = DirBuilder::new();
