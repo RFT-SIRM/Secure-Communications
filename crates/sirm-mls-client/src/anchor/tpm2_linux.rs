@@ -124,7 +124,7 @@ impl LinuxTpm2NvCounter {
                 "strict TPM NV counter must use SHA-256 Name computation",
             ));
         }
-        if public.data_size() != COUNTER_BYTES as u16 {
+        if public.data_size() != COUNTER_BYTES {
             return Err(Tpm2TransportError::new(format!(
                 "TPM NV counter must have an {COUNTER_BYTES}-byte data area"
             )));
