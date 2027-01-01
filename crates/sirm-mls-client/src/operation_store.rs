@@ -302,7 +302,7 @@ pub(crate) fn mark_inbound_application_result_handled(
             "inbound MLS operation has no recoverable plaintext result",
         ));
     }
-    let completed = i64::from(record.relay_delivery.is_none());
+    let completed = if record.relay_delivery.is_none() { 1_i64 } else { 0_i64 };
     connection
         .execute(
             &format!(
