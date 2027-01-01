@@ -586,8 +586,6 @@ fn persistent_profile_uses_private_posix_permissions() {
     assert_eq!(database_mode, 0o600);
     assert_eq!(lock_mode, 0o600);
 }
-
-
 #[test]
 fn idempotent_mls_operations_persist_results_and_acknowledgement_order() {
     let alice_directory = TestDirectory::new();
@@ -667,7 +665,9 @@ fn idempotent_mls_operations_persist_results_and_acknowledgement_order() {
         "an inbound retry must not process the MLS ratchet twice"
     );
     let mut conflicting_ciphertext = ciphertext.clone();
-    *conflicting_ciphertext.last_mut().expect("non-empty ciphertext") ^= 1;
+    *conflicting_ciphertext
+        .last_mut()
+        .expect("non-empty ciphertext") ^= 1;
     assert!(
         bob.process_relay_delivery_idempotent(delivery, &conflicting_ciphertext)
             .is_err(),
@@ -694,7 +694,8 @@ fn idempotent_mls_operations_persist_results_and_acknowledgement_order() {
         OperationOutcome::Pending(ciphertext.clone())
     );
     assert_eq!(
-        bob.local_state_generation().expect("Bob generation after restart"),
+        bob.local_state_generation()
+            .expect("Bob generation after restart"),
         bob_generation + 1
     );
     assert_eq!(
@@ -751,12 +752,10 @@ fn relay_delivery_operation_id_is_domain_separated_and_canonical() {
         .expect("construct delivery from canonical mailbox ID");
     let same = RelayDeliveryId::from_mailbox_id("00112233445566778899aabbccddeeff", 5)
         .expect("reconstruct identical delivery");
-    let another_sequence =
-        RelayDeliveryId::from_mailbox_id("00112233445566778899aabbccddeeff", 6)
-            .expect("construct another sequence");
-    let another_mailbox =
-        RelayDeliveryId::from_mailbox_id("10112233445566778899aabbccddeeff", 5)
-            .expect("construct another mailbox");
+    let another_sequence = RelayDeliveryId::from_mailbox_id("00112233445566778899aabbccddeeff", 6)
+        .expect("construct another sequence");
+    let another_mailbox = RelayDeliveryId::from_mailbox_id("10112233445566778899aabbccddeeff", 5)
+        .expect("construct another mailbox");
 
     assert_eq!(first.operation_id(), same.operation_id());
     assert_ne!(first.operation_id(), another_sequence.operation_id());
