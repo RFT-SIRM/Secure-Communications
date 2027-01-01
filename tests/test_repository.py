@@ -418,6 +418,7 @@ class RepositoryStructureTests(unittest.TestCase):
 
     def test_identity_device_enrollment_design_is_explicitly_unapproved(self) -> None:
         design = (ROOT / "docs" / "IDENTITY_AND_DEVICE_ENROLLMENT.md").read_text(encoding="utf-8").lower()
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").lower()
         identity = (ROOT / "docs" / "IDENTITY_AND_KEY_MANAGEMENT.md").read_text(encoding="utf-8").lower()
         architecture = (ROOT / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8").lower()
 
@@ -434,6 +435,7 @@ class RepositoryStructureTests(unittest.TestCase):
                 self.assertIn(marker, design)
         self.assertIn("identity_and_device_enrollment.md", identity)
         self.assertIn("identity_and_device_enrollment.md", architecture)
+        self.assertIn("identity and device enrollment design record", changelog)
 
     def test_sqlcipher_profile_canonicalizes_directory_before_open(self) -> None:
         storage = (ROOT / "crates" / "sirm-mls-client" / "src" / "storage.rs").read_text(encoding="utf-8")
