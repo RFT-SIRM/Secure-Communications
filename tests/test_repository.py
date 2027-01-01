@@ -451,6 +451,20 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertIn("outcomeunknown", prototype)
         self.assertIn("swtpm", tpm_tests.lower())
         self.assertIn("advance_exactly_one", tpm_tests)
+        self.assertIn("SIRM_TEST_TPM2_EXPECTED_NAME_HEX", tpm_tests)
+        self.assertIn("SIRM_TEST_TPM2_MIN_GENERATION", tpm_tests)
+        self.assertIn("before > minimum", tpm_tests)
+        self.assertNotIn("attributes.clear_stclear()", tpm_source)
+        self.assertIn("tpm2_nvundefine", workflow)
+        self.assertIn("SIRM_TEST_TPM2_EXPECTED_NAME_HEX", workflow)
+        self.assertIn("SIRM_TEST_TPM2_MIN_GENERATION", workflow)
+        self.assertGreaterEqual(
+            workflow.count("cargo test -p sirm-mls-client --features tpm2-tss-linux"),
+            2,
+        )
+        self.assertIn("TPMA_NV_CLEAR_STCLEAR is not rejected", prototype)
+        self.assertIn("cannot be rolled back by deleting it and redefining it", prototype)
+        self.assertIn("TPM-2.0-1.83-Part-1-Architecture.pdf#page=263", prototype)
         self.assertIn("tpm2-linux:", workflow)
         self.assertIn("libtss2-dev", workflow)
         self.assertIn("tpm2_nvdefine", workflow)
