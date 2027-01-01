@@ -272,7 +272,7 @@ class RepositoryStructureTests(unittest.TestCase):
         self.assertEqual(package["dependencies"]["openmls_rust_crypto"]["version"], "=0.7.0")
         self.assertEqual(package["dependencies"]["openmls_traits"]["version"], "=0.7.0")
         self.assertEqual(package["dependencies"]["openmls_sqlite_storage"]["version"], "=0.4.0")
-        self.assertEqual(package["dependencies"]["rusqlite"]["features"], ["bundled-sqlcipher-vendored-openssl"])
+        self.assertEqual(package["dependencies"]["rusqlite"]["features"], ["backup", "bundled-sqlcipher-vendored-openssl"])
         self.assertIn("rusqlite", package["dependencies"])
         self.assertEqual(package["dependencies"]["fs2"], "=0.4.3")
         self.assertEqual(package["dependencies"]["rusqlite"]["version"], "=0.41.0")
