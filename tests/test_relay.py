@@ -291,6 +291,17 @@ class RelayHTTPTests(unittest.TestCase):
         self.assertEqual(status, 204)
         self.assertNotIn("Content-Length", headers)
 
+        repeated_status, _, _ = self.request(
+            path + "/1",
+            method="DELETE",
+            headers={"Authorization": f"Bearer {box['reader_token']}"},
+        )
+        self.assertEqual(
+            repeated_status,
+            204,
+            "repeating DELETE for an acknowledged relay tombstone must remain successful",
+        )
+
     def test_slow_request_body_has_an_absolute_deadline(self):
         box = self.create_mailbox()
         old_idle = relay_server.MAX_BODY_IDLE_SECONDS
