@@ -242,6 +242,8 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (profileMatches : entry.profileCommitment = state.profileCommitment)
       (databaseMatchesTarget : state.databaseGeneration = entry.toGeneration)
       (anchorMatchesTarget : state.anchorGeneration = entry.toGeneration)
+      (stagedDatabaseIsDurable : state.stagedDatabaseDurable = true)
+      (journalIsDurable : state.journalDurable = true)
       (resultIsDurable : state.resultDurable = true)
       (resultWasReleased : state.resultReleased = true)
       (requiredRelayAckCompleted :
@@ -404,7 +406,13 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
   | failClosedUnjournaledMismatch
       (state : ProfileState)
       (isReady : state.phase = .ready)
+      (anchorIsAvailable : state.anchorAvailable = true)
       (noJournal : state.journal = none)
+      (noStagedDatabase : state.stagedDatabaseDurable = false)
+      (noDurableJournal : state.journalDurable = false)
+      (noDurableResult : state.resultDurable = false)
+      (noReleasedResult : state.resultReleased = false)
+      (noRelayAcknowledgement : state.relayAcknowledged = false)
       (mismatch : state.databaseGeneration ≠ state.anchorGeneration)
       : TransitionStep state
           { state with phase := .recoveryRequired }
@@ -476,6 +484,13 @@ theorem unexpected_anchor_observation_stays_blocked
     next.anchorGeneration = observedGeneration := by
   cases step <;> simp_all
 
+theorem completion_or_safe_abort_restores_usable_profile
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (nextIsReady : next.phase = .ready) :
+    ProfileUsable next := by
+  cases step <;> simp_all [ProfileUsable]
+  
 theorem recovery_required_is_not_usable
     (state : ProfileState)
     (isRecoveryRequired : state.phase = .recoveryRequired) :
