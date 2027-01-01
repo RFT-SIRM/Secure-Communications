@@ -58,6 +58,7 @@ structure ProfileState where
   databaseGeneration : Nat
   anchorGeneration : Nat
   anchorAvailable : Bool
+  writerLeaseHeld : Bool
   phase : TransactionPhase
   journal : Option TransitionJournal
   stagedDatabaseDurable : Bool
@@ -72,6 +73,7 @@ def initialState (profileCommitment : Nat) : ProfileState :=
     databaseGeneration := 0
     anchorGeneration := 0
     anchorAvailable := true
+    writerLeaseHeld := true
     phase := .ready
     journal := none
     stagedDatabaseDurable := false
@@ -84,6 +86,7 @@ def initialState (profileCommitment : Nat) : ProfileState :=
 def ProfileUsable (state : ProfileState) : Prop :=
   state.phase = .ready ∧
   state.anchorAvailable = true ∧
+  state.writerLeaseHeld = true ∧
   state.databaseGeneration = state.anchorGeneration ∧
   state.journal = none ∧
   state.stagedDatabaseDurable = false ∧
@@ -100,6 +103,7 @@ publication; for an outbound message it represents a durable outbox artifact.
 inductive TransitionStep : ProfileState → ProfileState → Prop where
   | prepare
       (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
       (kind : OperationKind)
       (operationId requestCommitment stagedStateCommitment resultCommitment : Nat)
       (isReady : state.phase = .ready)
@@ -134,6 +138,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
   -/
   | advanceAnchor
       (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
       (entry : TransitionJournal)
       (isPrepared : state.phase = .prepared)
       (anchorIsAvailable : state.anchorAvailable = true)
@@ -157,6 +162,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
   -/
   | recordAnchorAdvance
       (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
       (entry : TransitionJournal)
       (isPrepared : state.phase = .prepared)
       (anchorIsAvailable : state.anchorAvailable = true)
@@ -176,6 +182,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
   /-- Publish the staged SQLite state only after the trusted anchor is at target. -/
   | publish
       (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
       (entry : TransitionJournal)
       (isAnchored : state.phase = .anchored)
       (anchorIsAvailable : state.anchorAvailable = true)
@@ -197,6 +204,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
   /-- Release a result only after the database and trusted anchor agree. -/
   | releaseResult
       (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
       (entry : TransitionJournal)
       (isPublished : state.phase = .published)
       (anchorIsAvailable : state.anchorAvailable = true)
@@ -217,6 +225,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
   -/
   | acknowledgeRelay
       (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
       (entry : TransitionJournal)
       (isPublished : state.phase = .published)
       (isInbound : entry.kind = .inboundApplicationMessage)
@@ -235,6 +244,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
   /-- Retire the journal only after the result and any required relay ack complete. -/
   | complete
       (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
       (entry : TransitionJournal)
       (isPublished : state.phase = .published)
       (anchorIsAvailable : state.anchorAvailable = true)
@@ -261,6 +271,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
   /-- Before anchor advancement, the old database remains authoritative. -/
   | abortPreparedBeforeAnchor
       (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
       (entry : TransitionJournal)
       (isPrepared : state.phase = .prepared)
       (anchorIsAvailable : state.anchorAvailable = true)
@@ -284,6 +295,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
   -/
   | anchorOutcomeUnknown
       (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
       (isPrepared : state.phase = .prepared)
       (anchorWasAvailable : state.anchorAvailable = true)
       (resultNotReleased : state.resultReleased = false)
@@ -299,6 +311,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
   -/
   | resolveUnknownUnchanged
       (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
       (entry : TransitionJournal)
       (isRecoveryRequired : state.phase = .recoveryRequired)
       (anchorIsUnavailable : state.anchorAvailable = false)
@@ -324,6 +337,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
   -/
   | resolveUnknownAdvanced
       (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
       (entry : TransitionJournal)
       (isRecoveryRequired : state.phase = .recoveryRequired)
       (anchorIsUnavailable : state.anchorAvailable = false)
@@ -350,6 +364,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
   -/
   | resolveUnknownUnexpected
       (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
       (entry : TransitionJournal)
       (isRecoveryRequired : state.phase = .recoveryRequired)
       (anchorIsUnavailable : state.anchorAvailable = false)
@@ -370,6 +385,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
   -/
   | resumePreparedAfterAnchorAdvance
       (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
       (entry : TransitionJournal)
       (isPrepared : state.phase = .prepared)
       (anchorIsAvailable : state.anchorAvailable = true)
@@ -389,6 +405,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
   /-- Missing staged evidence after anchor advancement is a hard recovery stop. -/
   | failClosedAnchored
       (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
       (entry : TransitionJournal)
       (isAnchored : state.phase = .anchored)
       (journalMatches : state.journal = some entry)
@@ -405,6 +422,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
   /-- An unexpected DB/anchor mismatch with no recoverable journal also blocks startup. -/
   | failClosedUnjournaledMismatch
       (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
       (isReady : state.phase = .ready)
       (anchorIsAvailable : state.anchorAvailable = true)
       (noJournal : state.journal = none)
@@ -428,6 +446,13 @@ theorem transition_preserves_profile_commitment
     (step : TransitionStep state next) :
     next.profileCommitment = state.profileCommitment := by
   cases step <;> rfl
+
+theorem transition_preserves_exclusive_writer_lease
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (writerLeaseHeld : state.writerLeaseHeld = true) :
+    next.writerLeaseHeld = true := by
+  cases step <;> simp_all
 
 theorem preparation_preserves_active_generations
     (state next : ProfileState)
