@@ -12,6 +12,7 @@ use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_traits::OpenMlsProvider as OpenMlsProviderTrait;
 use rusqlite::Connection;
 
+pub mod anchor;
 pub mod relay;
 pub mod storage;
 pub use storage::{SqliteJsonCodec, SqliteMlsProvider};
