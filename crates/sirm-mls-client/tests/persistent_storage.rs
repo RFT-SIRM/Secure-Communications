@@ -5,7 +5,9 @@ use std::{
 };
 
 use rusqlite::{Connection, OpenFlags};
-use sirm_mls_client::{MlsCredentialPin, PersistentMlsClient};
+use sirm_mls_client::{
+    MlsCredentialPin, OperationId, OperationOutcome, PersistentMlsClient, RelayDeliveryId,
+};
 
 const TEST_STORAGE_KEY: [u8; 32] = [0x42; 32];
 
@@ -583,4 +585,183 @@ fn persistent_profile_uses_private_posix_permissions() {
     assert_eq!(directory_mode, 0o700);
     assert_eq!(database_mode, 0o600);
     assert_eq!(lock_mode, 0o600);
+}
+
+
+#[test]
+fn idempotent_mls_operations_persist_results_and_acknowledgement_order() {
+    let alice_directory = TestDirectory::new();
+    let bob_directory = TestDirectory::new();
+    let mut alice =
+        open_profile(&alice_directory, b"alice-idempotent").expect("create Alice profile");
+    let mut bob = open_profile(&bob_directory, b"bob-idempotent").expect("create Bob profile");
+
+    let alice_pin = alice.credential_pin().expect("Alice credential pin");
+    let bob_pin = bob.credential_pin().expect("Bob credential pin");
+    let key_package = bob.create_key_package().expect("create Bob KeyPackage");
+    let invitation = alice
+        .create_group_and_invite(&key_package, &bob_pin)
+        .expect("create group and invite");
+    bob.join_group(&invitation.welcome, &alice_pin)
+        .expect("join Bob");
+
+    // Outbound MLS state, ciphertext, request commitment, and generation commit
+    // together. A duplicate request returns the exact same ciphertext.
+    let outbound_id = OperationId::from_bytes([0xa5; 16]);
+    let alice_generation = alice.local_state_generation().expect("Alice generation");
+    let outbound = alice
+        .create_application_message_idempotent(outbound_id, b"durable outbox payload")
+        .expect("create idempotent outbound message");
+    let ciphertext = match outbound {
+        OperationOutcome::Pending(bytes) => bytes,
+        other => panic!("new outbound operation must be pending, got {other:?}"),
+    };
+    assert_eq!(
+        alice.local_state_generation().expect("Alice generation"),
+        alice_generation + 1
+    );
+
+    assert_eq!(
+        alice
+            .create_application_message_idempotent(outbound_id, b"durable outbox payload")
+            .expect("retry outbound operation"),
+        OperationOutcome::Pending(ciphertext.clone())
+    );
+    assert_eq!(
+        alice.local_state_generation().expect("Alice generation"),
+        alice_generation + 1,
+        "an idempotent retry must not advance the MLS generation"
+    );
+    assert!(
+        alice
+            .create_application_message_idempotent(outbound_id, b"different payload")
+            .is_err(),
+        "reusing an operation ID for different plaintext must be rejected"
+    );
+    assert_eq!(
+        alice.local_state_generation().expect("Alice generation"),
+        alice_generation + 1
+    );
+
+    // An inbound relay ID is derived from mailbox + sequence and both the
+    // ratchet update and recoverable plaintext are committed atomically.
+    let delivery = RelayDeliveryId::new([0x3c; 16], 77).expect("construct relay delivery ID");
+    let bob_generation = bob.local_state_generation().expect("Bob generation");
+    assert_eq!(
+        bob.process_relay_delivery_idempotent(delivery, &ciphertext)
+            .expect("process inbound relay delivery"),
+        OperationOutcome::Pending(b"durable outbox payload".to_vec())
+    );
+    assert_eq!(
+        bob.local_state_generation().expect("Bob generation"),
+        bob_generation + 1
+    );
+    assert_eq!(
+        bob.process_relay_delivery_idempotent(delivery, &ciphertext)
+            .expect("retry inbound relay delivery"),
+        OperationOutcome::Pending(b"durable outbox payload".to_vec())
+    );
+    assert_eq!(
+        bob.local_state_generation().expect("Bob generation"),
+        bob_generation + 1,
+        "an inbound retry must not process the MLS ratchet twice"
+    );
+    let mut conflicting_ciphertext = ciphertext.clone();
+    *conflicting_ciphertext.last_mut().expect("non-empty ciphertext") ^= 1;
+    assert!(
+        bob.process_relay_delivery_idempotent(delivery, &conflicting_ciphertext)
+            .is_err(),
+        "the same relay delivery ID with different bytes must conflict"
+    );
+
+    drop(alice);
+    drop(bob);
+
+    // Reopening the encrypted profiles must recover the exact pending outbox
+    // and inbound result without another MLS transition.
+    let alice = open_profile(&alice_directory, b"alice-idempotent").expect("reopen Alice");
+    let mut bob = open_profile(&bob_directory, b"bob-idempotent").expect("reopen Bob");
+    assert_eq!(
+        alice
+            .local_state_generation()
+            .expect("Alice generation after restart"),
+        alice_generation + 1
+    );
+    assert_eq!(
+        alice
+            .create_application_message_idempotent(outbound_id, b"durable outbox payload")
+            .expect("recover outbound outbox"),
+        OperationOutcome::Pending(ciphertext.clone())
+    );
+    assert_eq!(
+        bob.local_state_generation().expect("Bob generation after restart"),
+        bob_generation + 1
+    );
+    assert_eq!(
+        bob.process_relay_delivery_idempotent(delivery, &ciphertext)
+            .expect("recover inbound plaintext"),
+        OperationOutcome::Pending(b"durable outbox payload".to_vec())
+    );
+
+    // The local application acknowledgement clears plaintext. A retry can only
+    // resume the recorded relay acknowledgement and cannot redeliver the result.
+    let inbound_id = delivery.operation_id();
+    bob.mark_inbound_application_result_handled(inbound_id)
+        .expect("persist application acknowledgement");
+    assert_eq!(
+        bob.process_relay_delivery_idempotent(delivery, &ciphertext)
+            .expect("resume relay acknowledgement"),
+        OperationOutcome::ResumeInboundRelayAcknowledgement { delivery }
+    );
+    bob.mark_inbound_relay_delivery_acknowledged(inbound_id)
+        .expect("persist relay acknowledgement");
+    bob.mark_inbound_relay_delivery_acknowledged(inbound_id)
+        .expect("repeat relay acknowledgement locally");
+    assert_eq!(
+        bob.process_relay_delivery_idempotent(delivery, &ciphertext)
+            .expect("completed inbound tombstone"),
+        OperationOutcome::AlreadyCompleted
+    );
+
+    // Outbound completion is recorded only after the caller has received a
+    // positive relay receipt. The exact receipt is itself idempotent.
+    alice
+        .mark_outbound_relay_delivery_accepted(outbound_id, 91)
+        .expect("record accepted outbound relay receipt");
+    alice
+        .mark_outbound_relay_delivery_accepted(outbound_id, 91)
+        .expect("repeat outbound relay receipt");
+    assert!(
+        alice
+            .mark_outbound_relay_delivery_accepted(outbound_id, 92)
+            .is_err(),
+        "a completed outbound operation cannot be bound to another receipt"
+    );
+    assert_eq!(
+        alice
+            .create_application_message_idempotent(outbound_id, b"durable outbox payload")
+            .expect("completed outbound tombstone"),
+        OperationOutcome::AlreadyCompleted
+    );
+}
+
+#[test]
+fn relay_delivery_operation_id_is_domain_separated_and_canonical() {
+    let first = RelayDeliveryId::from_mailbox_id("00112233445566778899aabbccddeeff", 5)
+        .expect("construct delivery from canonical mailbox ID");
+    let same = RelayDeliveryId::from_mailbox_id("00112233445566778899aabbccddeeff", 5)
+        .expect("reconstruct identical delivery");
+    let another_sequence =
+        RelayDeliveryId::from_mailbox_id("00112233445566778899aabbccddeeff", 6)
+            .expect("construct another sequence");
+    let another_mailbox =
+        RelayDeliveryId::from_mailbox_id("10112233445566778899aabbccddeeff", 5)
+            .expect("construct another mailbox");
+
+    assert_eq!(first.operation_id(), same.operation_id());
+    assert_ne!(first.operation_id(), another_sequence.operation_id());
+    assert_ne!(first.operation_id(), another_mailbox.operation_id());
+    assert_eq!(first.operation_id().to_hex().len(), 32);
+    assert!(RelayDeliveryId::from_mailbox_id("00112233445566778899AABBCCDDEEFF", 5).is_err());
+    assert!(RelayDeliveryId::from_mailbox_id("00112233445566778899aabbccddeeff", 0).is_err());
 }
