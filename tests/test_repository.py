@@ -850,6 +850,8 @@ class RepositoryStructureTests(unittest.TestCase):
             "| acknowledgeApplication",
             "| acknowledgeOutboundDelivery",
             "outbound_completion_requires_delivery_receipt",
+            "acknowledged_inbound_retry_resumes_without_redelivery",
+            "acknowledged_outbound_retry_resumes_without_redelivery",
             "transition_preserves_completed_operation_tombstones",
             "inbound_relay_acknowledgement_requires_application_ack",
             "outbound_delivery_receipt_requires_result_release",
