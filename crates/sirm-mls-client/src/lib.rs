@@ -13,10 +13,10 @@ use openmls_traits::OpenMlsProvider as OpenMlsProviderTrait;
 use rusqlite::Connection;
 
 pub mod anchor;
+mod operation_store;
 pub mod operations;
 pub mod relay;
 pub mod storage;
-mod operation_store;
 pub use operations::{OperationId, OperationOutcome, RelayDeliveryId};
 pub use storage::{SqliteJsonCodec, SqliteMlsProvider};
 
@@ -691,7 +691,6 @@ where
     }
 }
 
-
 /// Durable idempotent application-message operations for SQLCipher profiles.
 ///
 /// MLS state, the operation request commitment, and the exact result are
@@ -776,10 +775,7 @@ impl MlsClient<SqliteMlsProvider> {
     /// For relay deliveries, the relay acknowledgement remains a separate step.
     /// For direct inbound operations without a relay identity, this completes
     /// the operation tombstone immediately.
-    pub fn mark_inbound_application_result_handled(
-        &self,
-        operation_id: OperationId,
-    ) -> Result<()> {
+    pub fn mark_inbound_application_result_handled(&self, operation_id: OperationId) -> Result<()> {
         self.with_operation_ledger_transaction(|connection| {
             operation_store::mark_inbound_application_result_handled(connection, operation_id)
         })
@@ -824,10 +820,13 @@ impl MlsClient<SqliteMlsProvider> {
         operation_id: OperationId,
     ) -> Result<OperationOutcome<Vec<u8>>> {
         self.with_operation_ledger_transaction(|connection| {
-            let record = operation_store::get(connection, operation_id)?
-                .ok_or_else(|| MlsClientError::new("outbound MLS operation is not in the ledger"))?;
+            let record = operation_store::get(connection, operation_id)?.ok_or_else(|| {
+                MlsClientError::new("outbound MLS operation is not in the ledger")
+            })?;
             if record.kind != OperationKind::OutboundApplicationMessage {
-                return Err(MlsClientError::new("operation is not an outbound MLS message"));
+                return Err(MlsClientError::new(
+                    "operation is not an outbound MLS message",
+                ));
             }
             if record.completed {
                 return Ok(OperationOutcome::AlreadyCompleted);
@@ -850,7 +849,9 @@ impl MlsClient<SqliteMlsProvider> {
             let record = operation_store::get(connection, operation_id)?
                 .ok_or_else(|| MlsClientError::new("inbound MLS operation is not in the ledger"))?;
             if record.kind != OperationKind::InboundApplicationMessage {
-                return Err(MlsClientError::new("operation is not an inbound MLS message"));
+                return Err(MlsClientError::new(
+                    "operation is not an inbound MLS message",
+                ));
             }
             if record.completed {
                 return Ok(OperationOutcome::AlreadyCompleted);
@@ -954,11 +955,7 @@ impl MlsClient<SqliteMlsProvider> {
         kind: OperationKind,
         request_commitment: [u8; 32],
         delivery: Option<RelayDeliveryId>,
-        operation: impl FnOnce(
-            &mut MlsGroup,
-            &SqliteMlsProvider,
-            &SignatureKeyPair,
-        ) -> Result<Vec<u8>>,
+        operation: impl FnOnce(&mut MlsGroup, &SqliteMlsProvider, &SignatureKeyPair) -> Result<Vec<u8>>,
     ) -> Result<OperationOutcome<Vec<u8>>> {
         let group_id = self
             .group
