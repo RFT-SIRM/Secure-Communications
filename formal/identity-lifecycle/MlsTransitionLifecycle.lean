@@ -784,9 +784,13 @@ theorem matching_published_retry_returns_durable_result
     (outboundDeliveryWasNotAcknowledged : state.relayDeliveryAcknowledged = false) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .returnPublishedResult := by
-  simp [retryDisposition, ledgerIsDurable, ledgerIdsAreUnique, journalMatches,
-    isPublished, anchorIsAvailable, databaseMatchesAnchor, resultIsDurable,
-    applicationWasNotAcknowledged, outboundDeliveryWasNotAcknowledged]
+  have ledgerIdsAreUnique' :
+      (state.completedOperations.map (fun operation => operation.operationId)).Nodup := by
+    simpa [CompletedOperationIdsUnique] using ledgerIdsAreUnique
+  simp [retryDisposition, CompletedOperationIdsUnique, ledgerIsDurable,
+    ledgerIdsAreUnique', journalMatches, isPublished, anchorIsAvailable,
+    databaseMatchesAnchor, resultIsDurable, applicationWasNotAcknowledged,
+    outboundDeliveryWasNotAcknowledged]
 
 theorem acknowledged_inbound_retry_resumes_without_redelivery
     (state : ProfileState)
@@ -802,9 +806,13 @@ theorem acknowledged_inbound_retry_resumes_without_redelivery
     (applicationWasAcknowledged : state.applicationAcknowledged = true) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .resumePending := by
-  simp [retryDisposition, ledgerIsDurable, ledgerIdsAreUnique, journalMatches,
-    isInbound, isPublished, anchorIsAvailable, databaseMatchesAnchor,
-    resultIsDurable, applicationWasAcknowledged]
+  have ledgerIdsAreUnique' :
+      (state.completedOperations.map (fun operation => operation.operationId)).Nodup := by
+    simpa [CompletedOperationIdsUnique] using ledgerIdsAreUnique
+  simp [retryDisposition, CompletedOperationIdsUnique, ledgerIsDurable,
+    ledgerIdsAreUnique', journalMatches, isInbound, isPublished,
+    anchorIsAvailable, databaseMatchesAnchor, resultIsDurable,
+    applicationWasAcknowledged]
 
 theorem acknowledged_outbound_retry_resumes_without_redelivery
     (state : ProfileState)
@@ -820,9 +828,13 @@ theorem acknowledged_outbound_retry_resumes_without_redelivery
     (deliveryWasAcknowledged : state.relayDeliveryAcknowledged = true) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .resumePending := by
-  simp [retryDisposition, ledgerIsDurable, ledgerIdsAreUnique, journalMatches,
-    isOutbound, isPublished, anchorIsAvailable, databaseMatchesAnchor,
-    resultIsDurable, deliveryWasAcknowledged]
+  have ledgerIdsAreUnique' :
+      (state.completedOperations.map (fun operation => operation.operationId)).Nodup := by
+    simpa [CompletedOperationIdsUnique] using ledgerIdsAreUnique
+  simp [retryDisposition, CompletedOperationIdsUnique, ledgerIsDurable,
+    ledgerIdsAreUnique', journalMatches, isOutbound, isPublished,
+    anchorIsAvailable, databaseMatchesAnchor, resultIsDurable,
+    deliveryWasAcknowledged]
 
 
 theorem transition_preserves_completed_operation_tombstones
@@ -871,8 +883,12 @@ theorem matching_completed_retry_never_executes_again
     (ledgerStartsWithEntry : state.completedOperations = entry :: remaining) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .alreadyCompleted := by
-  simp [retryDisposition, noJournal, isReady, ledgerIsDurable,
-    ledgerIdsAreUnique, ledgerStartsWithEntry, findCompletedOperation]
+  have ledgerIdsAreUnique' :
+      (state.completedOperations.map (fun operation => operation.operationId)).Nodup := by
+    simpa [CompletedOperationIdsUnique] using ledgerIdsAreUnique
+  simp [retryDisposition, CompletedOperationIdsUnique, noJournal, isReady,
+    ledgerIsDurable, ledgerIdsAreUnique', ledgerStartsWithEntry,
+    findCompletedOperation]
 
 theorem nonUniqueCompletedLedger_fails_closed
     (state : ProfileState)
@@ -882,6 +898,10 @@ theorem nonUniqueCompletedLedger_fails_closed
     (ledgerIsDurable : state.completedLedgerDurable = true)
     (ledgerIdsAreNotUnique : ¬ CompletedOperationIdsUnique state) :
     retryDisposition state operationId kind requestCommitment = .recoveryRequired := by
-  simp [retryDisposition, ledgerIsDurable, ledgerIdsAreNotUnique]
+  have ledgerIdsAreNotUnique' :
+      ¬ (state.completedOperations.map (fun operation => operation.operationId)).Nodup := by
+    simpa [CompletedOperationIdsUnique] using ledgerIdsAreNotUnique
+  simp [retryDisposition, CompletedOperationIdsUnique, ledgerIsDurable,
+    ledgerIdsAreNotUnique']
 
 end SecureCommunications.MlsTransitionLifecycle
