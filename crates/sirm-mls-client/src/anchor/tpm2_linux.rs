@@ -10,7 +10,7 @@
 //! persistence (TPMA_NV_ORDERLY clear), an initialized counter, SHA-256 Name
 //! computation, eight-byte size, and index-auth read/write authorization.
 
-use std::{convert::TryFrom, fmt};
+use std::fmt;
 
 use tss_esapi::{
     constants::NvIndexType,
