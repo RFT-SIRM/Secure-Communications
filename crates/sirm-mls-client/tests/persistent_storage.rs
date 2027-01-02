@@ -1129,6 +1129,25 @@ fn idempotent_group_invitation_persists_exact_pair_until_delivery_acknowledgemen
     let generation_after_creation = alice
         .local_state_generation()
         .expect("Alice generation after group creation");
+    assert!(
+        alice.create_application_message(b"must wait for invitation delivery").is_err(),
+        "legacy group-state transitions must wait for the pending invitation"
+    );
+    assert!(
+        alice
+            .create_application_message_idempotent(
+                OperationId::from_bytes([0x75; 16]),
+                b"must also wait for invitation delivery",
+            )
+            .is_err(),
+        "idempotent group-state transitions must wait for the pending invitation"
+    );
+    assert_eq!(
+        alice
+            .local_state_generation()
+            .expect("generation while invitation is pending"),
+        generation_after_creation
+    );
     assert_eq!(generation_after_creation, generation_before_creation + 1);
 
     assert_eq!(
@@ -1256,6 +1275,19 @@ fn idempotent_group_invitation_persists_exact_pair_until_delivery_acknowledgemen
             .expect("generation after invitation delivery acknowledgement"),
         generation_after_creation,
         "outbox acknowledgement does not mutate MLS group state"
+    );
+
+    let application_message = alice
+        .create_application_message(b"application traffic after invitation delivery")
+        .expect("resume group state transitions after delivery acknowledgement");
+    assert_eq!(
+        bob.process_application_message(&application_message)
+            .expect("Bob receives message after invitation delivery"),
+        b"application traffic after invitation delivery"
+    );
+    assert_eq!(
+        alice.local_state_generation().expect("Alice generation after application message"),
+        generation_after_creation + 1
     );
 
     drop(alice);
