@@ -199,7 +199,7 @@ fn control_review_from_content(
         ProcessedMessageContent::ProposalMessage(proposal) => (
             MlsControlMessageKind::Proposal,
             None,
-            vec![summarize_control_proposal(proposal)],
+            vec![summarize_control_proposal(&proposal)],
             false,
             control_operation_store::StoredControlPayload::Proposal(*proposal),
         ),
@@ -1161,7 +1161,7 @@ impl MlsClient<SqliteMlsProvider> {
             let outcome = if record.state.is_terminal() {
                 OperationOutcome::AlreadyCompleted
             } else {
-                let review = serde_json::from_slice(record.review.as_deref().ok_or_else(|| {
+                let review: MlsControlMessageReview = serde_json::from_slice(record.review.as_deref().ok_or_else(|| {
                     MlsClientError::new("pending control operation has no review summary")
                 })?)
                 .map_err(MlsClientError::new)?;
@@ -1339,7 +1339,7 @@ impl MlsClient<SqliteMlsProvider> {
             if record.state.is_terminal() {
                 return Ok(OperationOutcome::AlreadyCompleted);
             }
-            let review = serde_json::from_slice(record.review.as_deref().ok_or_else(|| {
+            let review: MlsControlMessageReview = serde_json::from_slice(record.review.as_deref().ok_or_else(|| {
                 MlsClientError::new("pending control operation has no review summary")
             })?)
             .map_err(MlsClientError::new)?;
@@ -2898,7 +2898,7 @@ mod tests {
         assert_eq!(review.kind, MlsControlMessageKind::Proposal);
         drop(bob);
 
-        let bob = PersistentMlsClient::open_with_key(
+        let mut bob = PersistentMlsClient::open_with_key(
             bob_directory.path(),
             b"bob-control-reject",
             &TEST_PROFILE_KEY,
