@@ -1033,6 +1033,8 @@ impl MlsClient<SqliteMlsProvider> {
             credential: BasicCredential::new(self.identity.clone()).into(),
             signature_key: new_signing_public_key.clone().into(),
         };
+        let new_credential_pin =
+            MlsCredentialPin::new(&self.identity, &new_signing_public_key)?;
 
         // OpenMLS stores signature keys separately from the group object. This
         // insert is part of the same transaction as the self-update and journal.
@@ -1102,19 +1104,16 @@ impl MlsClient<SqliteMlsProvider> {
         })();
 
         match operation_result {
-            Ok(commit) => {
-                let credential_pin =
-                    MlsCredentialPin::new(&self.identity, &new_signing_public_key)?;
-                match transaction.commit() {
-                    Ok(()) => {
-                        self.group = Some(group);
-                        self.signature_keys = new_signature_keys;
-                        self.credential = new_credential;
-                        Ok(OperationOutcome::Pending(MlsSigningCredentialRotation {
-                            commit,
-                            credential_pin,
-                        }))
-                    }
+            Ok(commit) => match transaction.commit() {
+                Ok(()) => {
+                    self.group = Some(group);
+                    self.signature_keys = new_signature_keys;
+                    self.credential = new_credential;
+                    Ok(OperationOutcome::Pending(MlsSigningCredentialRotation {
+                        commit,
+                        credential_pin: new_credential_pin,
+                    }))
+                }
                 Err(commit_error) => {
                     let commit_error = MlsClientError::new(commit_error);
                     let restore_group = self.restore_group(&group_id_object);
@@ -1232,9 +1231,11 @@ impl MlsClient<SqliteMlsProvider> {
                 "credential-rotation outbox refers to a different active MLS group",
             ));
         }
-        if record.new_signing_public_key != self.signature_keys.to_public_vec() {
+        if !record.delivered
+            && record.new_signing_public_key != self.signature_keys.to_public_vec()
+        {
             return Err(MlsClientError::new(
-                "credential-rotation outbox new key does not match the active profile signer",
+                "pending credential-rotation outbox new key does not match the active profile signer",
             ));
         }
         if record.old_signing_public_key == record.new_signing_public_key {
