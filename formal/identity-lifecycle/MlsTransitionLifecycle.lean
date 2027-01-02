@@ -462,6 +462,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (writerLeaseHeld : state.writerLeaseHeld = true)
       (entry : TransitionJournal)
       (isPublished : state.phase = .published)
+      (anchorIsAvailable : state.anchorAvailable = true)
       (isControlReview : entry.kind = .inboundControlMessageReview)
       (journalMatches : state.journal = some entry)
       (profileMatches : entry.profileCommitment = state.profileCommitment)
@@ -857,7 +858,8 @@ theorem matching_published_retry_returns_durable_result
     (databaseMatchesAnchor : state.databaseGeneration = state.anchorGeneration)
     (resultIsDurable : state.resultDurable = true)
     (applicationWasNotAcknowledged : state.applicationAcknowledged = false)
-    (outboundDeliveryWasNotAcknowledged : state.relayDeliveryAcknowledged = false) :
+    (outboundDeliveryWasNotAcknowledged : state.relayDeliveryAcknowledged = false)
+    (controlReviewWasNotDecided : state.controlReviewDecided = false) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .returnPublishedResult := by
   have ledgerIdsAreUnique' :
@@ -866,7 +868,7 @@ theorem matching_published_retry_returns_durable_result
   simp [retryDisposition, CompletedOperationIdsUnique, ledgerIsDurable,
     ledgerIdsAreUnique', journalMatches, isPublished, anchorIsAvailable,
     databaseMatchesAnchor, resultIsDurable, applicationWasNotAcknowledged,
-    outboundDeliveryWasNotAcknowledged]
+    outboundDeliveryWasNotAcknowledged, controlReviewWasNotDecided]
 
 theorem acknowledged_inbound_retry_resumes_without_redelivery
     (state : ProfileState)
@@ -984,16 +986,8 @@ theorem matching_completed_retry_never_executes_again
   have ledgerIdsAreUnique' :
       (state.completedOperations.map (fun operation => operation.operationId)).Nodup := by
     simpa [CompletedOperationIdsUnique] using ledgerIdsAreUnique
-  have ledgerIdsAreUniqueForEntry :
-      (entry.operationId ::
-        remaining.map (fun operation => operation.operationId)).Nodup := by
-    simpa [ledgerStartsWithEntry] using ledgerIdsAreUnique'
-  have entryNotInRemaining :
-      entry.operationId ∉ remaining.map (fun operation => operation.operationId) :=
-    (List.nodup_cons.mp ledgerIdsAreUniqueForEntry).1
   simp [retryDisposition, CompletedOperationIdsUnique, noJournal, isReady,
-    ledgerIsDurable, ledgerIdsAreUniqueForEntry, entryNotInRemaining,
-    ledgerStartsWithEntry, findCompletedOperation]
+    ledgerIsDurable, ledgerIdsAreUnique', ledgerStartsWithEntry, findCompletedOperation]
 
 theorem matching_prepared_welcome_retry_resumes_same_journal
     (state : ProfileState)
