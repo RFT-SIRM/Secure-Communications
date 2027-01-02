@@ -879,6 +879,11 @@ fn existing_profile_initializes_key_package_registry_without_rebuilding_ledger()
             .execute_batch(
                 "DROP TRIGGER IF EXISTS sirm_mls_key_package_operation_id_unique;
                  DROP TRIGGER IF EXISTS sirm_mls_application_operation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_welcome_operation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_application_welcome_operation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_key_package_welcome_operation_id_unique;
+                 DROP INDEX IF EXISTS sirm_mls_welcome_pending_key_package;
+                 DROP TABLE IF EXISTS sirm_mls_welcome_operations;
                  DROP TABLE IF EXISTS sirm_mls_key_package_operations;",
             )
             .expect("remove only the newly introduced KeyPackage registry");
@@ -914,6 +919,11 @@ fn existing_profile_initializes_key_package_registry_without_rebuilding_ledger()
         "sirm_mls_key_package_operations",
         "sirm_mls_key_package_operation_id_unique",
         "sirm_mls_application_operation_id_unique",
+        "sirm_mls_welcome_operations",
+        "sirm_mls_welcome_pending_key_package",
+        "sirm_mls_welcome_operation_id_unique",
+        "sirm_mls_application_welcome_operation_id_unique",
+        "sirm_mls_key_package_welcome_operation_id_unique",
     ] {
         let exists = connection
             .query_row(
@@ -926,6 +936,145 @@ fn existing_profile_initializes_key_package_registry_without_rebuilding_ledger()
             .is_some();
         assert!(exists, "migrated profile is missing {name}");
     }
+}
+
+#[test]
+fn idempotent_welcome_acceptance_recovers_completed_group_after_restart() {
+    let alice_directory = TestDirectory::new();
+    let bob_directory = TestDirectory::new();
+    let mut alice =
+        open_profile(&alice_directory, b"alice-welcome-recovery").expect("create Alice profile");
+    let mut bob =
+        open_profile(&bob_directory, b"bob-welcome-recovery").expect("create Bob profile");
+
+    let alice_pin = alice.credential_pin().expect("Alice credential pin");
+    let bob_pin = bob.credential_pin().expect("Bob credential pin");
+    let key_package_operation_id = OperationId::from_bytes([0x41; 16]);
+    let join_operation_id = OperationId::from_bytes([0x42; 16]);
+    let key_package = match bob
+        .create_key_package_idempotent(key_package_operation_id)
+        .expect("create idempotent Bob KeyPackage")
+    {
+        OperationOutcome::Pending(bytes) => bytes,
+        other => panic!("new KeyPackage must be pending, got {other:?}"),
+    };
+    let invitation = alice
+        .create_group_and_invite(&key_package, &bob_pin)
+        .expect("create Welcome for Bob");
+
+    let generation_before_join = bob.local_state_generation().expect("Bob generation");
+    bob.join_group_idempotent(join_operation_id, &invitation.welcome, &alice_pin)
+        .expect("idempotently accept Welcome");
+    assert_eq!(bob.member_count().expect("joined group member count"), 2);
+    let generation_after_join = bob
+        .local_state_generation()
+        .expect("Bob generation after Welcome import");
+    assert_eq!(
+        generation_after_join,
+        generation_before_join + 2,
+        "ordinary one-time KeyPackage consumption and group import each advance local generation"
+    );
+    assert_eq!(
+        bob.recover_key_package_operation(key_package_operation_id)
+            .expect("recover consumed KeyPackage operation"),
+        OperationOutcome::AlreadyCompleted
+    );
+    assert!(
+        bob.create_key_package_idempotent(join_operation_id)
+            .is_err(),
+        "a Welcome operation ID cannot be reused for KeyPackage creation"
+    );
+    assert!(
+        bob.create_application_message_idempotent(join_operation_id, b"wrong operation kind")
+            .is_err(),
+        "a Welcome operation ID cannot be reused for an application message"
+    );
+
+    bob.join_group_idempotent(join_operation_id, &invitation.welcome, &alice_pin)
+        .expect("retry completed Welcome acceptance");
+    assert_eq!(
+        bob.local_state_generation()
+            .expect("generation after retry"),
+        generation_after_join
+    );
+
+    drop(bob);
+    let mut bob =
+        open_profile(&bob_directory, b"bob-welcome-recovery").expect("reopen Bob profile");
+    assert_eq!(bob.member_count().expect("restored group member count"), 2);
+    bob.recover_join_group(join_operation_id)
+        .expect("recover completed Welcome tombstone after restart");
+    assert_eq!(
+        bob.local_state_generation()
+            .expect("generation after tombstone recovery"),
+        generation_after_join
+    );
+}
+
+#[test]
+fn idempotent_welcome_rejection_consumes_key_package_and_persists_rejected_tombstone() {
+    let alice_directory = TestDirectory::new();
+    let bob_directory = TestDirectory::new();
+    let mut alice =
+        open_profile(&alice_directory, b"alice-welcome-reject").expect("create Alice profile");
+    let mut bob = open_profile(&bob_directory, b"bob-welcome-reject").expect("create Bob profile");
+
+    let alice_pin = alice.credential_pin().expect("Alice credential pin");
+    let bob_pin = bob.credential_pin().expect("Bob credential pin");
+    let key_package_operation_id = OperationId::from_bytes([0x51; 16]);
+    let join_operation_id = OperationId::from_bytes([0x52; 16]);
+    let key_package = match bob
+        .create_key_package_idempotent(key_package_operation_id)
+        .expect("create idempotent Bob KeyPackage")
+    {
+        OperationOutcome::Pending(bytes) => bytes,
+        other => panic!("new KeyPackage must be pending, got {other:?}"),
+    };
+    let invitation = alice
+        .create_group_and_invite(&key_package, &bob_pin)
+        .expect("create Welcome for Bob");
+    let wrong_pin = MlsCredentialPin::new(b"not-alice", alice_pin.signature_public_key())
+        .expect("construct wrong inviter pin");
+
+    assert!(
+        bob.join_group_idempotent(join_operation_id, &invitation.welcome, &wrong_pin)
+            .is_err(),
+        "a mismatched inviter pin must reject group import"
+    );
+    assert_eq!(
+        bob.recover_key_package_operation(key_package_operation_id)
+            .expect("recover consumed KeyPackage"),
+        OperationOutcome::AlreadyCompleted
+    );
+    let generation_after_rejection = bob
+        .local_state_generation()
+        .expect("generation after rejected Welcome staging");
+    assert!(
+        bob.join_group_idempotent(join_operation_id, &invitation.welcome, &wrong_pin)
+            .is_err(),
+        "a rejected Welcome operation must remain terminal"
+    );
+    assert_eq!(
+        bob.local_state_generation()
+            .expect("generation after rejected retry"),
+        generation_after_rejection
+    );
+    assert!(
+        bob.member_count().is_err(),
+        "rejected Welcome must not import a group"
+    );
+
+    drop(bob);
+    let mut bob = open_profile(&bob_directory, b"bob-welcome-reject")
+        .expect("reopen profile after rejected Welcome");
+    assert!(
+        bob.recover_join_group(join_operation_id).is_err(),
+        "a rejected Welcome tombstone must survive restart"
+    );
+    assert_eq!(
+        bob.local_state_generation().expect("reopened generation"),
+        generation_after_rejection
+    );
 }
 
 #[test]

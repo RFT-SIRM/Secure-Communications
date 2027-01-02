@@ -900,6 +900,22 @@ theorem matching_completed_retry_never_executes_again
     ledgerIsDurable, ledgerIdsAreUniqueForEntry, entryNotInRemaining,
     ledgerStartsWithEntry, findCompletedOperation]
 
+theorem matching_prepared_welcome_retry_resumes_same_journal
+    (state : ProfileState)
+    (entry : TransitionJournal)
+    (ledgerIsDurable : state.completedLedgerDurable = true)
+    (ledgerIdsAreUnique : CompletedOperationIdsUnique state)
+    (journalMatches : state.journal = some entry)
+    (isWelcomeAcceptance : entry.kind = .welcomeAcceptance)
+    (isPrepared : state.phase = .prepared) :
+    retryDisposition state entry.operationId entry.kind entry.requestCommitment =
+      .resumePending := by
+  have ledgerIdsAreUnique' :
+      (state.completedOperations.map (fun operation => operation.operationId)).Nodup := by
+    simpa [CompletedOperationIdsUnique] using ledgerIdsAreUnique
+  simp [retryDisposition, CompletedOperationIdsUnique, ledgerIsDurable,
+    ledgerIdsAreUnique', journalMatches, isWelcomeAcceptance, isPrepared]
+
 theorem nonUniqueCompletedLedger_fails_closed
     (state : ProfileState)
     (operationId : Nat)
