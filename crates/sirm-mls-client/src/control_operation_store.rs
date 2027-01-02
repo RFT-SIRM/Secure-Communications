@@ -67,7 +67,7 @@ impl ControlOperationState {
         }
     }
 
-    fn is_terminal(self) -> bool {
+    pub(crate) fn is_terminal(self) -> bool {
         matches!(self, Self::Approved | Self::Rejected)
     }
 }
