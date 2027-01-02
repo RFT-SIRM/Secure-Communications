@@ -939,19 +939,17 @@ impl MlsClient<SqliteMlsProvider> {
         &mut self,
         operation_id: OperationId,
     ) -> Result<OperationOutcome<MlsSigningCredentialRotation>> {
-        let group = self
-            .group
-            .as_ref()
-            .ok_or_else(|| MlsClientError::new("signing-credential rotation requires an active MLS group"))?;
+        let group = self.group.as_ref().ok_or_else(|| {
+            MlsClientError::new("signing-credential rotation requires an active MLS group")
+        })?;
         let group_id_object = group.group_id().clone();
         let group_id = group_id_object
             .tls_serialize_detached()
             .map_err(MlsClientError::new)?;
         let current_signing_public_key = self.signature_keys.to_public_vec();
-        let connection = self
-            .transaction_connection
-            .clone()
-            .ok_or_else(|| MlsClientError::new("persistent credential-rotation journal is unavailable"))?;
+        let connection = self.transaction_connection.clone().ok_or_else(|| {
+            MlsClientError::new("persistent credential-rotation journal is unavailable")
+        })?;
         let transaction = connection
             .unchecked_transaction()
             .map_err(MlsClientError::new)?;
@@ -1033,8 +1031,7 @@ impl MlsClient<SqliteMlsProvider> {
             credential: BasicCredential::new(self.identity.clone()).into(),
             signature_key: new_signing_public_key.clone().into(),
         };
-        let new_credential_pin =
-            MlsCredentialPin::new(&self.identity, &new_signing_public_key)?;
+        let new_credential_pin = MlsCredentialPin::new(&self.identity, &new_signing_public_key)?;
 
         // OpenMLS stores signature keys separately from the group object. This
         // insert is part of the same transaction as the self-update and journal.
@@ -1131,7 +1128,7 @@ impl MlsClient<SqliteMlsProvider> {
                         ))),
                     }
                 }
-            }
+            },
             Err(operation_error) => {
                 let rollback_result = transaction.rollback();
                 let restore_group = self.restore_group(&group_id_object);
@@ -1178,8 +1175,10 @@ impl MlsClient<SqliteMlsProvider> {
         operation_id: OperationId,
     ) -> Result<OperationOutcome<MlsSigningCredentialRotation>> {
         self.with_operation_ledger_transaction(|connection| {
-            let record = credential_rotation_store::get(connection, operation_id)?
-                .ok_or_else(|| MlsClientError::new("signing-credential rotation is not in the outbox"))?;
+            let record =
+                credential_rotation_store::get(connection, operation_id)?.ok_or_else(|| {
+                    MlsClientError::new("signing-credential rotation is not in the outbox")
+                })?;
             self.validate_credential_rotation_record(&record)?;
             if record.delivered {
                 return Ok(OperationOutcome::AlreadyCompleted);
@@ -1198,8 +1197,10 @@ impl MlsClient<SqliteMlsProvider> {
         operation_id: OperationId,
     ) -> Result<()> {
         self.with_operation_ledger_transaction(|connection| {
-            let record = credential_rotation_store::get(connection, operation_id)?
-                .ok_or_else(|| MlsClientError::new("signing-credential rotation is not in the outbox"))?;
+            let record =
+                credential_rotation_store::get(connection, operation_id)?.ok_or_else(|| {
+                    MlsClientError::new("signing-credential rotation is not in the outbox")
+                })?;
             self.validate_credential_rotation_record(&record)?;
             if record.delivered {
                 return Ok(());
@@ -1231,8 +1232,7 @@ impl MlsClient<SqliteMlsProvider> {
                 "credential-rotation outbox refers to a different active MLS group",
             ));
         }
-        if !record.delivered
-            && record.new_signing_public_key != self.signature_keys.to_public_vec()
+        if !record.delivered && record.new_signing_public_key != self.signature_keys.to_public_vec()
         {
             return Err(MlsClientError::new(
                 "pending credential-rotation outbox new key does not match the active profile signer",
@@ -1253,8 +1253,7 @@ impl MlsClient<SqliteMlsProvider> {
         let commit = record.commit.clone().ok_or_else(|| {
             MlsClientError::new("pending credential rotation has no recoverable Commit")
         })?;
-        let credential_pin =
-            MlsCredentialPin::new(&self.identity, &record.new_signing_public_key)?;
+        let credential_pin = MlsCredentialPin::new(&self.identity, &record.new_signing_public_key)?;
         Ok(MlsSigningCredentialRotation {
             commit,
             credential_pin,
@@ -3126,7 +3125,9 @@ mod tests {
             "rotation must publish a new Ed25519 signing public key"
         );
         assert_eq!(
-            alice.local_state_generation().expect("Alice generation after rotation"),
+            alice
+                .local_state_generation()
+                .expect("Alice generation after rotation"),
             generation_before + 1
         );
         assert!(
@@ -3147,7 +3148,9 @@ mod tests {
             "same operation ID must return the exact same Commit and new public pin"
         );
         assert_eq!(
-            alice.local_state_generation().expect("Alice generation after retry"),
+            alice
+                .local_state_generation()
+                .expect("Alice generation after retry"),
             generation_before + 1,
             "an exact retry must not create another self-update or advance the MLS epoch"
         );
@@ -3190,7 +3193,9 @@ mod tests {
             .as_ref()
             .expect("Bob group after approving self-update")
             .members()
-            .find(|member| member.credential.serialized_content() == b"alice-signing-credential-rotation")
+            .find(|member| {
+                member.credential.serialized_content() == b"alice-signing-credential-rotation"
+            })
             .expect("Alice remains a group member after self-update");
         assert_eq!(
             bob_view_of_alice.signature_key.as_slice(),
@@ -3206,7 +3211,9 @@ mod tests {
         )
         .expect("reopen Alice after self-update Commit");
         assert_eq!(
-            alice.credential_pin().expect("restored Alice credential pin"),
+            alice
+                .credential_pin()
+                .expect("restored Alice credential pin"),
             rotation.credential_pin,
             "restart must load the new credential from profile metadata"
         );
@@ -3280,9 +3287,7 @@ mod tests {
         assert_eq!(
             bob.process_relay_delivery_idempotent(delivery, &ciphertext)
                 .expect("process application message after accepting new credential"),
-            OperationOutcome::Pending(
-                b"message signed under the rotated MLS credential".to_vec()
-            )
+            OperationOutcome::Pending(b"message signed under the rotated MLS credential".to_vec())
         );
     }
 
