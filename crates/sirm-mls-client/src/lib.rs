@@ -83,7 +83,7 @@ pub struct Invitation {
 /// caller must authenticate this pair through a trusted directory or an
 /// out-of-band contact-verification ceremony. Constructing or exchanging a
 /// pin does not itself authenticate a person or device.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MlsCredentialPin {
     identity: Vec<u8>,
     signature_public_key: [u8; 32],
