@@ -450,6 +450,13 @@ where
                 "client already belongs to an MLS group",
             ));
         }
+        if let Some(connection) = self.transaction_connection.as_ref() {
+            if welcome_store::has_pending(connection.as_ref())? {
+                return Err(MlsClientError::new(
+                    "a durable Welcome acceptance is pending; recover it before using the legacy join API",
+                ));
+            }
+        }
         validate_wire_size(welcome_bytes)?;
 
         // OpenMLS consumes the one-time KeyPackage private material while
