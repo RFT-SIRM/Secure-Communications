@@ -1089,13 +1089,15 @@ impl MlsClient<SqliteMlsProvider> {
             store_client_metadata(connection.as_ref(), &metadata)?;
             credential_rotation_store::insert(
                 connection.as_ref(),
-                operation_id,
-                request_commitment,
-                &group_id,
-                &old_signing_public_key,
-                &new_signing_public_key,
-                &commit,
-                generation,
+                credential_rotation_store::PendingCredentialRotation {
+                    operation_id,
+                    request_commitment,
+                    group_id: &group_id,
+                    old_signing_public_key: &old_signing_public_key,
+                    new_signing_public_key: &new_signing_public_key,
+                    commit: &commit,
+                    generation,
+                },
             )?;
             Ok(commit)
         })();
