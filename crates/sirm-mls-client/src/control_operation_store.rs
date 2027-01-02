@@ -285,9 +285,7 @@ pub(crate) fn insert_pending(
             "control-operation group ID must contain 1..=256 bytes",
         ));
     }
-    if operation.payload.is_empty()
-        || operation.payload.len() > MAX_SERIALIZED_CONTROL_BYTES
-    {
+    if operation.payload.is_empty() || operation.payload.len() > MAX_SERIALIZED_CONTROL_BYTES {
         return Err(MlsClientError::new(
             "serialized control-operation payload is empty or exceeds its size limit",
         ));
