@@ -1191,12 +1191,15 @@ impl MlsClient<SqliteMlsProvider> {
         })
     }
 
-    /// Confirm relay acceptance of the exact self-update Commit. The old
-    /// signing private key is deleted in the same transaction as the terminal
-    /// outbox tombstone; repeating the acknowledgement is idempotent.
+    /// Confirm relay acceptance of the exact self-update Commit by recording
+    /// the positive sequence returned from `RelayClient::send_envelope`. The
+    /// old signing private key is removed from the active key store in the same
+    /// transaction as the receipt-bound tombstone. Repeating the same receipt
+    /// is idempotent; a different sequence is a conflict.
     pub fn mark_signing_credential_rotation_delivered(
         &self,
         operation_id: OperationId,
+        relay_sequence: u64,
     ) -> Result<()> {
         self.with_operation_ledger_transaction(|connection| {
             let record =
@@ -1205,7 +1208,13 @@ impl MlsClient<SqliteMlsProvider> {
                 })?;
             self.validate_credential_rotation_record(&record)?;
             if record.delivered {
-                return Ok(());
+                return if record.relay_receipt_sequence == Some(relay_sequence) {
+                    Ok(())
+                } else {
+                    Err(MlsClientError::new(
+                        "credential rotation already has a different relay delivery receipt",
+                    ))
+                };
             }
             SignatureKeyPair::delete(
                 self.provider.storage(),
@@ -1213,7 +1222,11 @@ impl MlsClient<SqliteMlsProvider> {
                 CIPHERSUITE.signature_algorithm(),
             )
             .map_err(MlsClientError::new)?;
-            credential_rotation_store::mark_delivered(connection, operation_id)?;
+            credential_rotation_store::mark_delivered(
+                connection,
+                operation_id,
+                relay_sequence,
+            )?;
             advance_profile_generation(connection)?;
             Ok(())
         })
@@ -3250,8 +3263,12 @@ mod tests {
             "old signing key must survive restart until relay delivery is acknowledged"
         );
 
+        const RELAY_RECEIPT_SEQUENCE: u64 = 17;
         alice
-            .mark_signing_credential_rotation_delivered(rotation_id)
+            .mark_signing_credential_rotation_delivered(
+                rotation_id,
+                RELAY_RECEIPT_SEQUENCE,
+            )
             .expect("record relay acceptance and retire old signer");
         assert!(
             SignatureKeyPair::read(
@@ -3272,8 +3289,20 @@ mod tests {
             "new active signing private key must remain in profile storage"
         );
         alice
-            .mark_signing_credential_rotation_delivered(rotation_id)
-            .expect("repeat delivery acknowledgement");
+            .mark_signing_credential_rotation_delivered(
+                rotation_id,
+                RELAY_RECEIPT_SEQUENCE,
+            )
+            .expect("repeat the same delivery acknowledgement");
+        assert!(
+            alice
+                .mark_signing_credential_rotation_delivered(
+                    rotation_id,
+                    RELAY_RECEIPT_SEQUENCE + 1,
+                )
+                .is_err(),
+            "a different relay sequence must not be accepted for a completed rotation"
+        );
         assert_eq!(
             alice
                 .recover_signing_credential_rotation(rotation_id)
