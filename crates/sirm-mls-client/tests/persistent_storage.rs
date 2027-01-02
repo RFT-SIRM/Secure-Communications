@@ -1192,10 +1192,7 @@ fn idempotent_group_invitation_persists_exact_pair_until_delivery_acknowledgemen
     drop(alice);
     let mut alice =
         open_profile(&alice_directory, b"alice-group-invitation").expect("reopen Alice profile");
-    assert_eq!(
-        alice.member_count().expect("restored Alice membership"),
-        2
-    );
+    assert_eq!(alice.member_count().expect("restored Alice membership"), 2);
     assert_eq!(
         alice
             .recover_group_invitation(invitation_operation_id)
