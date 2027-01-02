@@ -999,7 +999,7 @@ fn idempotent_welcome_acceptance_recovers_completed_group_after_restart() {
     );
 
     drop(bob);
-    let bob = open_profile(&bob_directory, b"bob-welcome-recovery").expect("reopen Bob profile");
+    let mut bob = open_profile(&bob_directory, b"bob-welcome-recovery").expect("reopen Bob profile");
     assert_eq!(bob.member_count().expect("restored group member count"), 2);
     bob.recover_join_group(join_operation_id)
         .expect("recover completed Welcome tombstone after restart");
@@ -1064,7 +1064,7 @@ fn idempotent_welcome_rejection_consumes_key_package_and_persists_rejected_tombs
     );
 
     drop(bob);
-    let bob = open_profile(&bob_directory, b"bob-welcome-reject")
+    let mut bob = open_profile(&bob_directory, b"bob-welcome-reject")
         .expect("reopen profile after rejected Welcome");
     assert!(
         bob.recover_join_group(join_operation_id).is_err(),
