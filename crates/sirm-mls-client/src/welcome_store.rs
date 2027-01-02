@@ -328,17 +328,32 @@ pub(crate) fn mark_staged(
 }
 
 pub(crate) fn mark_completed(connection: &Connection, operation_id: OperationId) -> Result<()> {
-    mark_terminal(connection, operation_id, WelcomeOperationState::Completed)
+    mark_terminal(
+        connection,
+        operation_id,
+        WelcomeOperationState::Completed,
+        None,
+    )
 }
 
-pub(crate) fn mark_rejected(connection: &Connection, operation_id: OperationId) -> Result<()> {
-    mark_terminal(connection, operation_id, WelcomeOperationState::Rejected)
+pub(crate) fn mark_rejected(
+    connection: &Connection,
+    operation_id: OperationId,
+    key_package_consumed: bool,
+) -> Result<()> {
+    mark_terminal(
+        connection,
+        operation_id,
+        WelcomeOperationState::Rejected,
+        Some(key_package_consumed),
+    )
 }
 
 fn mark_terminal(
     connection: &Connection,
     operation_id: OperationId,
     state: WelcomeOperationState,
+    key_package_consumed: Option<bool>,
 ) -> Result<()> {
     if !state.is_terminal() {
         return Err(MlsClientError::new(
@@ -350,13 +365,18 @@ fn mark_terminal(
             &format!(
                 "UPDATE {TABLE}
                  SET operation_state = ?2,
+                     key_package_consumed = COALESCE(?3, key_package_consumed),
                      welcome_bytes = NULL,
                      inviter_identity = NULL,
                      inviter_signature_public_key = NULL,
                      key_package_bundle = NULL
                  WHERE operation_id = ?1 AND operation_state IN (0, 1)"
             ),
-            params![operation_id.as_bytes().as_slice(), state.as_i64()],
+            params![
+                operation_id.as_bytes().as_slice(),
+                state.as_i64(),
+                key_package_consumed.map(|value| if value { 1_i64 } else { 0_i64 }),
+            ],
         )
         .map_err(MlsClientError::new)?;
     Ok(())
