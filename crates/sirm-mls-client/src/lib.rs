@@ -3752,6 +3752,18 @@ mod tests {
             OperationOutcome::Pending(acknowledgement.clone()),
             "peer acknowledgement retries must return the exact same ciphertext"
         );
+        assert!(
+            bob.create_application_message_idempotent(
+                OperationId::from_bytes([0xe8; 16]),
+                b"must wait for peer acknowledgement delivery receipt",
+            )
+            .is_err(),
+            "recipient group-state changes must remain blocked until the ack relay receipt"
+        );
+        assert!(
+            bob.with_group_transaction(|_, _, _| Ok(())).is_err(),
+            "legacy group transitions must remain blocked until the ack relay receipt"
+        );
 
         drop(alice);
         let mut alice = PersistentMlsClient::open_with_key(
@@ -3812,6 +3824,27 @@ mod tests {
             .expect("authenticate peer acknowledgement and retire old signer");
         bob.mark_outbound_relay_delivery_accepted(acknowledgement_operation_id, 17)
             .expect("record relay acceptance for Bob's acknowledgement outbox");
+        let post_ack_ciphertext = match bob
+            .create_application_message_idempotent(
+                OperationId::from_bytes([0xe9; 16]),
+                b"recipient unlocked after acknowledgement relay receipt",
+            )
+            .expect("create message after acknowledgement delivery receipt")
+        {
+            OperationOutcome::Pending(ciphertext) => ciphertext,
+            other => panic!("new application message must be pending, got {other:?}"),
+        };
+        assert_eq!(
+            alice
+                .process_application_message_idempotent(
+                    OperationId::from_bytes([0xea; 16]),
+                    &post_ack_ciphertext,
+                )
+                .expect("process recipient message after acknowledgement delivery"),
+            OperationOutcome::Pending(
+                b"recipient unlocked after acknowledgement relay receipt".to_vec()
+            )
+        );
         assert!(
             SignatureKeyPair::read(
                 alice.provider.storage(),
