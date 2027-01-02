@@ -21,7 +21,6 @@ mod credential_rotation_store;
 mod group_invitation_store;
 mod key_package_store;
 mod operation_store;
-mod peer_credential_ack_store;
 pub mod operations;
 pub mod relay;
 pub mod storage;
@@ -3246,12 +3245,14 @@ impl MlsClient<SqliteMlsProvider> {
                 "an MLS control message is awaiting review; approve or reject it before advancing group state",
             ));
         }
-        if peer_credential_ack_store::has_pending(connection.as_ref())? {
+        if control_operation_store::has_pending_peer_credential_acknowledgement(connection.as_ref())? {
             let allowed = peer_credential_acknowledgement
                 .map(|control_id| {
                     control_operation_store::is_only_pending_peer_credential_acknowledgement(
                         connection.as_ref(),
                         control_id,
+                        operation_id,
+                        request_commitment,
                     )
                 })
                 .transpose()?
@@ -3395,7 +3396,7 @@ impl MlsClient<SqliteMlsProvider> {
 fn has_pending_control_activity(connection: &Connection) -> Result<bool> {
     Ok(
         control_operation_store::has_pending(connection)?
-            || peer_credential_ack_store::has_pending(connection)?,
+            || control_operation_store::has_pending_peer_credential_acknowledgement(connection)?,
     )
 }
 
