@@ -952,7 +952,7 @@ impl MlsClient<SqliteMlsProvider> {
         // Copy the active group ID and sole peer pin in a bounded borrow
         // scope. No iterator or member reference may survive into the write
         // transaction below, which replaces the in-memory group state.
-        let (group_id_object, group_id, peer_identity, peer_signing_public_key) = {
+        let (group_id_object, group_id, peer_identity, peer_signing_public_key, has_pending_proposals) = {
             let group = self.group.as_ref().ok_or_else(|| {
                 MlsClientError::new("signing-credential rotation requires an active MLS group")
             })?;
@@ -985,6 +985,7 @@ impl MlsClient<SqliteMlsProvider> {
                 group_id,
                 peer_identity,
                 peer_signing_public_key,
+                group.has_pending_proposals(),
             )
         };
         let current_signing_public_key = self.signature_keys.to_public_vec();
@@ -1018,6 +1019,11 @@ impl MlsClient<SqliteMlsProvider> {
             return Ok(outcome);
         }
 
+        if has_pending_proposals {
+            return Err(MlsClientError::new(
+                "pending MLS proposals must be committed or rejected before signing-credential rotation",
+            ));
+        }
         if credential_rotation_store::has_pending(connection.as_ref())? {
             return Err(MlsClientError::new(
                 "another signing-credential rotation is pending; recover or acknowledge it before starting a new rotation",
@@ -3692,6 +3698,83 @@ mod tests {
             bob.process_relay_delivery_idempotent(delivery, &ciphertext)
                 .expect("process application message after accepting new credential"),
             OperationOutcome::Pending(b"message signed under the rotated MLS credential".to_vec())
+        );
+    }
+
+    #[test]
+    fn signing_credential_rotation_rejects_pending_proposals_without_consuming_them() {
+        let (
+            _alice_directory,
+            _bob_directory,
+            mut alice,
+            _bob,
+            _alice_pin,
+            bob_pin,
+        ) = create_persistent_two_member_group(
+            b"alice-rotation-pending-proposal",
+            b"bob-rotation-pending-proposal",
+        );
+        let bob_leaf_index = alice
+            .group
+            .as_ref()
+            .expect("Alice group")
+            .members()
+            .find(|member| {
+                member.credential.serialized_content() == b"bob-rotation-pending-proposal"
+            })
+            .map(|member| member.index)
+            .expect("find Bob group leaf");
+        alice
+            .with_group_transaction(|group, provider, signer| {
+                group
+                    .propose_remove_member(provider, signer, bob_leaf_index)
+                    .map_err(MlsClientError::new)?;
+                Ok(())
+            })
+            .expect("store pending Remove proposal");
+        assert!(
+            alice
+                .group
+                .as_ref()
+                .expect("Alice group")
+                .has_pending_proposals(),
+            "fixture must contain a queued proposal before rotation"
+        );
+
+        let generation_before = alice
+            .local_state_generation()
+            .expect("profile generation before rejected rotation");
+        let active_pin_before = alice.credential_pin().expect("active signing pin");
+        assert!(
+            alice
+                .rotate_signing_credential_idempotent(OperationId::from_bytes([0xd1; 16]))
+                .is_err(),
+            "rotation must not implicitly commit queued proposals"
+        );
+        assert!(
+            alice
+                .group
+                .as_ref()
+                .expect("Alice group after rejected rotation")
+                .has_pending_proposals(),
+            "a rejected rotation must leave the approved proposal queue intact"
+        );
+        assert_eq!(
+            alice
+                .local_state_generation()
+                .expect("profile generation after rejected rotation"),
+            generation_before,
+            "a rejected rotation must not advance the profile generation"
+        );
+        assert_eq!(
+            alice.credential_pin().expect("active signing pin after rejection"),
+            active_pin_before,
+            "a rejected rotation must preserve the active signing credential"
+        );
+        assert_ne!(
+            active_pin_before.signature_public_key(),
+            bob_pin.signature_public_key(),
+            "test setup must use distinct Alice and Bob signing keys"
         );
     }
 
