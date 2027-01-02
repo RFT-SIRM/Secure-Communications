@@ -3392,7 +3392,7 @@ mod tests {
     }
 
     #[test]
-    fn signing_credential_rotation_is_durable_and_old_key_waits_for_commit_receipt() {
+    fn signing_credential_rotation_waits_for_authenticated_peer_ack_after_restart() {
         let (alice_directory, _bob_directory, mut alice, mut bob, old_alice_pin, _bob_pin) =
             create_persistent_two_member_group(
                 b"alice-signing-credential-rotation",
@@ -3400,6 +3400,7 @@ mod tests {
             );
 
         let rotation_id = OperationId::from_bytes([0xc1; 16]);
+        let acknowledgement_operation_id = OperationId::from_bytes([0xc5; 16]);
         let generation_before = alice
             .local_state_generation()
             .expect("Alice generation before credential rotation");
@@ -3421,6 +3422,10 @@ mod tests {
             OperationOutcome::Pending(rotation) => rotation,
             other => panic!("new credential rotation must be pending, got {other:?}"),
         };
+        assert_eq!(
+            rotation.operation_id, rotation_id,
+            "the durable Commit must retain its caller-supplied operation ID"
+        );
         assert_eq!(
             rotation.credential_pin.identity(),
             old_alice_pin.identity(),
@@ -3444,7 +3449,7 @@ mod tests {
                 CIPHERSUITE.signature_algorithm(),
             )
             .is_some(),
-            "old signing private key must remain until the relay accepts the Commit"
+            "old signing private key must remain while peer application acknowledgement is pending"
         );
 
         assert_eq!(
@@ -3465,16 +3470,16 @@ mod tests {
             alice
                 .create_application_message_idempotent(
                     OperationId::from_bytes([0xc2; 16]),
-                    b"blocked until credential Commit is delivered",
+                    b"blocked until peer confirms the self-update",
                 )
                 .is_err(),
-            "group transitions must remain blocked while the self-update Commit is pending"
+            "group transitions must be blocked while the peer acknowledgement is pending"
         );
         assert!(
             alice
                 .create_key_package_idempotent(OperationId::from_bytes([0xc3; 16]))
                 .is_err(),
-            "new one-time KeyPackages must not be signed by a credential whose update is still pending"
+            "new one-time KeyPackages must not be signed by a credential whose update is pending"
         );
 
         // The receiving member authenticates the Commit under Alice's old
@@ -3510,6 +3515,31 @@ mod tests {
             "approved MLS Commit must install the new signing public key at the recipient"
         );
 
+        // Bob can only create the acknowledgement after the new pin is present
+        // in his active group roster. The acknowledgement is a separately
+        // journaled application message with its own operation ID.
+        let acknowledgement = match bob
+            .create_signing_credential_rotation_ack_idempotent(
+                rotation_id,
+                acknowledgement_operation_id,
+                &rotation.credential_pin,
+            )
+            .expect("create authenticated peer acknowledgement")
+        {
+            OperationOutcome::Pending(ciphertext) => ciphertext,
+            other => panic!("new peer acknowledgement must be pending, got {other:?}"),
+        };
+        assert_eq!(
+            bob.create_signing_credential_rotation_ack_idempotent(
+                rotation_id,
+                acknowledgement_operation_id,
+                &rotation.credential_pin,
+            )
+            .expect("retry peer acknowledgement"),
+            OperationOutcome::Pending(acknowledgement.clone()),
+            "peer acknowledgement retries must return the exact same ciphertext"
+        );
+
         drop(alice);
         let mut alice = PersistentMlsClient::open_with_key(
             alice_directory.path(),
@@ -3537,13 +3567,36 @@ mod tests {
                 CIPHERSUITE.signature_algorithm(),
             )
             .is_some(),
-            "old signing key must survive restart until relay delivery is acknowledged"
+            "relay acceptance and restart alone must not retire the old signing key"
         );
 
-        const RELAY_RECEIPT_SEQUENCE: u64 = 17;
+        let mut corrupted_acknowledgement = acknowledgement.clone();
+        let last = corrupted_acknowledgement
+            .last_mut()
+            .expect("serialized MLS acknowledgement is non-empty");
+        *last ^= 0x01;
+        assert!(
+            alice
+                .process_signing_credential_rotation_ack_idempotent(
+                    rotation_id,
+                    &corrupted_acknowledgement,
+                )
+                .is_err(),
+            "an unauthenticated or modified peer acknowledgement must be rejected"
+        );
+        assert!(
+            SignatureKeyPair::read(
+                alice.provider.storage(),
+                &old_public,
+                CIPHERSUITE.signature_algorithm(),
+            )
+            .is_some(),
+            "a rejected acknowledgement must not delete the old signing key"
+        );
+
         alice
-            .mark_signing_credential_rotation_delivered(rotation_id, RELAY_RECEIPT_SEQUENCE)
-            .expect("record relay acceptance and retire old signer");
+            .process_signing_credential_rotation_ack_idempotent(rotation_id, &acknowledgement)
+            .expect("authenticate peer acknowledgement and retire old signer");
         assert!(
             SignatureKeyPair::read(
                 alice.provider.storage(),
@@ -3551,7 +3604,7 @@ mod tests {
                 CIPHERSUITE.signature_algorithm(),
             )
             .is_none(),
-            "old signing private key must be deleted after delivery acknowledgement"
+            "old signing private key is removed only after authenticated peer acknowledgement"
         );
         assert!(
             SignatureKeyPair::read(
@@ -3563,16 +3616,16 @@ mod tests {
             "new active signing private key must remain in profile storage"
         );
         alice
-            .mark_signing_credential_rotation_delivered(rotation_id, RELAY_RECEIPT_SEQUENCE)
-            .expect("repeat the same delivery acknowledgement");
+            .process_signing_credential_rotation_ack_idempotent(rotation_id, &acknowledgement)
+            .expect("repeat the exact peer acknowledgement");
         assert!(
             alice
-                .mark_signing_credential_rotation_delivered(
+                .process_signing_credential_rotation_ack_idempotent(
                     rotation_id,
-                    RELAY_RECEIPT_SEQUENCE + 1,
+                    &corrupted_acknowledgement,
                 )
                 .is_err(),
-            "a different relay sequence must not be accepted for a completed rotation"
+            "a different acknowledgement must conflict with the completed tombstone"
         );
         assert_eq!(
             alice
@@ -3590,13 +3643,14 @@ mod tests {
             "credential-rotation operation IDs cannot be reused for another operation kind"
         );
 
-        let delivery = RelayDeliveryId::new([0xc5; 16], 1).expect("construct application delivery");
+        let delivery = RelayDeliveryId::new([0xc6; 16], 1)
+            .expect("construct application delivery after credential rotation");
         let ciphertext = match alice
             .create_application_message_idempotent(
-                OperationId::from_bytes([0xc6; 16]),
+                OperationId::from_bytes([0xc7; 16]),
                 b"message signed under the rotated MLS credential",
             )
-            .expect("create application message after rotation acknowledgement")
+            .expect("create application message after peer acknowledgement")
         {
             OperationOutcome::Pending(ciphertext) => ciphertext,
             other => panic!("new application message must be pending, got {other:?}"),
@@ -3604,7 +3658,9 @@ mod tests {
         assert_eq!(
             bob.process_relay_delivery_idempotent(delivery, &ciphertext)
                 .expect("process application message after accepting new credential"),
-            OperationOutcome::Pending(b"message signed under the rotated MLS credential".to_vec())
+            OperationOutcome::Pending(
+                b"message signed under the rotated MLS credential".to_vec()
+            )
         );
     }
 
