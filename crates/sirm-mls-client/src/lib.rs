@@ -15,6 +15,7 @@ use rusqlite::Connection;
 use zeroize::Zeroizing;
 
 pub mod anchor;
+mod group_invitation_store;
 mod key_package_store;
 mod operation_store;
 pub mod operations;
@@ -361,6 +362,13 @@ where
         key_package: &[u8],
         expected_peer: &MlsCredentialPin,
     ) -> Result<Invitation> {
+        if let Some(connection) = self.transaction_connection.as_ref() {
+            if group_invitation_store::has_pending(connection.as_ref())? {
+                return Err(MlsClientError::new(
+                    "a durable group invitation is pending; recover or acknowledge it before using the legacy group-creation API",
+                ));
+            }
+        }
         if self.group.is_some() {
             return Err(MlsClientError::new(
                 "client already belongs to an MLS group",
@@ -870,6 +878,10 @@ impl MlsClient<SqliteMlsProvider> {
                 "another Welcome acceptance is already pending for this profile",
             ));
         }
+        group_invitation_store::reject_welcome_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
         if operation_store::get(connection.as_ref(), operation_id)?.is_some()
             || key_package_store::get(connection.as_ref(), operation_id)?.is_some()
         {
@@ -1266,6 +1278,10 @@ impl MlsClient<SqliteMlsProvider> {
         }
 
         welcome_store::reject_key_package_operation_id_reuse(connection.as_ref(), operation_id)?;
+        group_invitation_store::reject_key_package_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
         if operation_store::get(connection.as_ref(), operation_id)?.is_some() {
             return Err(MlsClientError::new(
                 "MLS operation ID is already used by an application-message operation",
@@ -1596,6 +1612,10 @@ impl MlsClient<SqliteMlsProvider> {
             operation_id,
         )?;
         welcome_store::reject_application_operation_id_reuse(connection.as_ref(), operation_id)?;
+        group_invitation_store::reject_application_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
         if let Some(record) = operation_store::get(connection.as_ref(), operation_id)? {
             self.validate_operation_generation(&record)?;
             if record.kind != kind || record.request_commitment != request_commitment {
