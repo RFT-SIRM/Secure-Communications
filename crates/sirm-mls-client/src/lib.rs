@@ -772,15 +772,11 @@ impl MlsClient<SqliteMlsProvider> {
         expected_peer: &MlsCredentialPin,
     ) -> Result<OperationOutcome<Invitation>> {
         validate_wire_size(key_package)?;
-        let request_commitment = group_invitation_store::request_commitment(
-            &self.identity,
-            key_package,
-            expected_peer,
-        );
-        let connection = self
-            .transaction_connection
-            .clone()
-            .ok_or_else(|| MlsClientError::new("persistent group-invitation outbox is unavailable"))?;
+        let request_commitment =
+            group_invitation_store::request_commitment(&self.identity, key_package, expected_peer);
+        let connection = self.transaction_connection.clone().ok_or_else(|| {
+            MlsClientError::new("persistent group-invitation outbox is unavailable")
+        })?;
         let transaction = connection
             .unchecked_transaction()
             .map_err(MlsClientError::new)?;
@@ -907,11 +903,12 @@ impl MlsClient<SqliteMlsProvider> {
             }
             Err(commit_error) => {
                 let commit_error = MlsClientError::new(commit_error);
-                self.restore_group(&group_id_object).map_err(|restore_error| {
-                    MlsClientError::new(format!(
-                        "{commit_error}; persisted MLS group could not be reloaded: {restore_error}"
-                    ))
-                })?;
+                self.restore_group(&group_id_object)
+                    .map_err(|restore_error| {
+                        MlsClientError::new(format!(
+                            "{commit_error}; persisted MLS group could not be reloaded: {restore_error}"
+                        ))
+                    })?;
                 Err(commit_error)
             }
         }
