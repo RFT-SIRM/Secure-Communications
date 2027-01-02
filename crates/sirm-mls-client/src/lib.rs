@@ -513,7 +513,7 @@ where
                     "a durable group invitation is pending; recover or acknowledge it before using the legacy group-creation API",
                 ));
             }
-            if control_operation_store::has_pending(connection.as_ref())? {
+            if has_pending_control_activity(connection.as_ref())? {
                 return Err(MlsClientError::new(
                     "an MLS control message is awaiting review; resolve it before creating another group",
                 ));
@@ -523,7 +523,7 @@ where
                     "a durable Welcome acceptance is pending; recover it before starting a new group",
                 ));
             }
-            if control_operation_store::has_pending(connection.as_ref())? {
+            if has_pending_control_activity(connection.as_ref())? {
                 return Err(MlsClientError::new(
                     "an MLS control message is awaiting review; resolve it before creating another group",
                 ));
@@ -629,7 +629,7 @@ where
                     "a durable group invitation is pending; recover or acknowledge it before accepting a Welcome",
                 ));
             }
-            if control_operation_store::has_pending(connection.as_ref())? {
+            if has_pending_control_activity(connection.as_ref())? {
                 return Err(MlsClientError::new(
                     "an MLS control message is awaiting review; resolve it before accepting a Welcome",
                 ));
@@ -842,7 +842,7 @@ where
                 "a group invitation is pending; recover or acknowledge it before advancing MLS group state",
             ));
         }
-        if control_operation_store::has_pending(connection.as_ref())? {
+        if has_pending_control_activity(connection.as_ref())? {
             return Err(MlsClientError::new(
                 "an MLS control message is awaiting review; approve or reject it before advancing group state",
             ));
@@ -1042,7 +1042,7 @@ impl MlsClient<SqliteMlsProvider> {
         }
         if group_invitation_store::has_pending(connection.as_ref())?
             || welcome_store::has_pending(connection.as_ref())?
-            || control_operation_store::has_pending(connection.as_ref())?
+            || has_pending_control_activity(connection.as_ref())?
         {
             return Err(MlsClientError::new(
                 "another MLS outbox, Welcome, or control review is pending; resolve it before rotating the signing credential",
@@ -1643,7 +1643,7 @@ impl MlsClient<SqliteMlsProvider> {
                 "another group invitation is already pending for this profile",
             ));
         }
-        if control_operation_store::has_pending(connection.as_ref())? {
+        if has_pending_control_activity(connection.as_ref())? {
             return Err(MlsClientError::new(
                 "an MLS control message is awaiting review; resolve it before creating another group",
             ));
@@ -1861,7 +1861,7 @@ impl MlsClient<SqliteMlsProvider> {
                 "an MLS signing-credential rotation is pending; recover or acknowledge its Commit before processing control messages",
             ));
         }
-        if control_operation_store::has_pending(connection.as_ref())? {
+        if has_pending_control_activity(connection.as_ref())? {
             return Err(MlsClientError::new(
                 "another MLS control message is awaiting review for this group",
             ));
@@ -2352,7 +2352,7 @@ impl MlsClient<SqliteMlsProvider> {
                 "a durable group invitation is pending; recover or acknowledge it before accepting a Welcome",
             ));
         }
-        if control_operation_store::has_pending(connection.as_ref())? {
+        if has_pending_control_activity(connection.as_ref())? {
             return Err(MlsClientError::new(
                 "an MLS control message is awaiting review; resolve it before accepting a Welcome",
             ));
@@ -3113,7 +3113,7 @@ impl MlsClient<SqliteMlsProvider> {
                 "a group invitation is pending; recover or acknowledge it before advancing MLS group state",
             ));
         }
-        if control_operation_store::has_pending(connection.as_ref())? {
+        if has_pending_control_activity(connection.as_ref())? {
             return Err(MlsClientError::new(
                 "an MLS control message is awaiting review; approve or reject it before advancing group state",
             ));
@@ -3223,6 +3223,13 @@ impl MlsClient<SqliteMlsProvider> {
             }
         }
     }
+}
+
+fn has_pending_control_activity(connection: &Connection) -> Result<bool> {
+    Ok(
+        control_operation_store::has_pending(connection)?
+            || peer_credential_ack_store::has_pending(connection)?,
+    )
 }
 
 fn validate_identity_label(identity: &[u8]) -> Result<()> {
