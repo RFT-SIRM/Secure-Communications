@@ -4,6 +4,8 @@ All notable project changes are recorded here. Dates use ISO 8601.
 
 ## [Unreleased]
 
+- Added idempotent MLS signing-credential rotation for persistent profiles with an active group. The new Ed25519 signer, self-update group state, profile metadata, exact Commit outbox, generation, and operation identity are committed atomically. Retries and restart recovery return the same Commit; group-state transitions remain blocked until relay acceptance is recorded; the old signing private key is deleted only in the acknowledgement transaction. The BasicCredential identity label remains unchanged. This does not rotate the SQLCipher profile-encryption key or add backup/restore or anti-rollback protection.
+
 - Added a SQLCipher-protected local MLS profile generation counter, advanced atomically with committed persistent MLS transactions; added schema-v1 to schema-v2 metadata migration and restart/rollback regression tests. The counter remains inside the database and is not an independent anti-rollback anchor.
 
 - Added an experimental, optional Linux TSS-ESAPI transport for pre-provisioned TPM 2.0 NV counters, a read/compare/increment/read-back protocol, failure-resolution tests, and an isolated swtpm CI job. The simulator test also checks the TCG same-Name counter high-water guarantee after index deletion/redefinition; the transport is not wired into MLS persistence and does not attest physical TPM identity.
