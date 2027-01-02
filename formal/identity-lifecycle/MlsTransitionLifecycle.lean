@@ -1044,15 +1044,9 @@ theorem matching_completed_retry_never_executes_again
       (entry.operationId ::
         remaining.map (fun operation => operation.operationId)).Nodup := by
     simpa [ledgerStartsWithEntry] using ledgerIdsAreUnique'
-  have entryNotInRemaining :
-      entry.operationId ∉ remaining.map (fun operation => operation.operationId) :=
-    (List.nodup_cons.mp ledgerIdsAreUniqueForEntry).1
-  have remainingIdsAreUnique :
-      (remaining.map (fun operation => operation.operationId)).Nodup :=
-    (List.nodup_cons.mp ledgerIdsAreUniqueForEntry).2
   simp [retryDisposition, CompletedOperationIdsUnique, noJournal, isReady,
-    ledgerIsDurable, ledgerIdsAreUniqueForEntry, entryNotInRemaining,
-    remainingIdsAreUnique, ledgerStartsWithEntry, findCompletedOperation]
+    ledgerIsDurable, ledgerIdsAreUniqueForEntry, ledgerStartsWithEntry,
+    findCompletedOperation]
 
 theorem matching_prepared_welcome_retry_resumes_same_journal
     (state : ProfileState)
