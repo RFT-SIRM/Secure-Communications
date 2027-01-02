@@ -490,7 +490,9 @@ where
                     let package_remains = self
                         .provider
                         .storage()
-                        .key_package(key_package_ref)
+                        .key_package::<_, openmls::key_packages::KeyPackageBundle>(
+                            key_package_ref,
+                        )
                         .map_err(MlsClientError::new)?
                         .is_some();
                     if !package_remains {
