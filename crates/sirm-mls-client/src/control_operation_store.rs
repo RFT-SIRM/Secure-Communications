@@ -266,27 +266,33 @@ pub(crate) fn get(
     }))
 }
 
+pub(crate) struct PendingControlOperation<'a> {
+    pub(crate) operation_id: OperationId,
+    pub(crate) kind: ControlOperationKind,
+    pub(crate) request_commitment: [u8; 32],
+    pub(crate) group_id: &'a [u8],
+    pub(crate) payload: &'a [u8],
+    pub(crate) review: &'a [u8],
+    pub(crate) generation: u64,
+}
+
 pub(crate) fn insert_pending(
     connection: &Connection,
-    operation_id: OperationId,
-    kind: ControlOperationKind,
-    request_commitment: [u8; 32],
-    group_id: &[u8],
-    payload: &[u8],
-    review: &[u8],
-    generation: u64,
+    operation: PendingControlOperation<'_>,
 ) -> Result<()> {
-    if group_id.is_empty() || group_id.len() > 256 {
+    if operation.group_id.is_empty() || operation.group_id.len() > 256 {
         return Err(MlsClientError::new(
             "control-operation group ID must contain 1..=256 bytes",
         ));
     }
-    if payload.is_empty() || payload.len() > MAX_SERIALIZED_CONTROL_BYTES {
+    if operation.payload.is_empty()
+        || operation.payload.len() > MAX_SERIALIZED_CONTROL_BYTES
+    {
         return Err(MlsClientError::new(
             "serialized control-operation payload is empty or exceeds its size limit",
         ));
     }
-    if review.is_empty() || review.len() > MAX_SERIALIZED_REVIEW_BYTES {
+    if operation.review.is_empty() || operation.review.len() > MAX_SERIALIZED_REVIEW_BYTES {
         return Err(MlsClientError::new(
             "serialized control-operation review is empty or exceeds its size limit",
         ));
@@ -300,13 +306,13 @@ pub(crate) fn insert_pending(
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)"
             ),
             params![
-                operation_id.as_bytes().as_slice(),
-                kind.as_i64(),
-                request_commitment.as_slice(),
-                group_id,
-                payload,
-                review,
-                generation.to_be_bytes().as_slice(),
+                operation.operation_id.as_bytes().as_slice(),
+                operation.kind.as_i64(),
+                operation.request_commitment.as_slice(),
+                operation.group_id,
+                operation.payload,
+                operation.review,
+                operation.generation.to_be_bytes().as_slice(),
             ],
         )
         .map_err(|error| {
