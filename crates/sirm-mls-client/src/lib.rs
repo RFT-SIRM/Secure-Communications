@@ -3594,7 +3594,7 @@ mod tests {
 
     #[test]
     fn signing_credential_rotation_waits_for_authenticated_peer_ack_after_restart() {
-        let (alice_directory, _bob_directory, mut alice, mut bob, old_alice_pin, _bob_pin) =
+        let (alice_directory, bob_directory, mut alice, mut bob, old_alice_pin, _bob_pin) =
             create_persistent_two_member_group(
                 b"alice-signing-credential-rotation",
                 b"bob-signing-credential-rotation",
@@ -3749,6 +3749,25 @@ mod tests {
             OperationOutcome::Pending(acknowledgement.clone()),
             "peer acknowledgement retries must return the exact same ciphertext"
         );
+
+        drop(bob);
+        let mut bob = PersistentMlsClient::open_with_key(
+            bob_directory.path(),
+            b"bob-signing-credential-rotation",
+            &TEST_PROFILE_KEY,
+        )
+        .expect("reopen Bob while peer acknowledgement delivery is pending");
+        assert_eq!(
+            bob.create_signing_credential_rotation_ack_idempotent(
+                rotation_id,
+                acknowledgement_operation_id,
+                &rotation.credential_pin,
+            )
+            .expect("recover peer acknowledgement after restart"),
+            OperationOutcome::Pending(acknowledgement.clone()),
+            "restart must preserve the exact pending peer acknowledgement ciphertext"
+        );
+
         assert!(
             bob.create_application_message_idempotent(
                 OperationId::from_bytes([0xe8; 16]),
