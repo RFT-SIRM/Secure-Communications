@@ -911,6 +911,348 @@ where
 /// committed in one SQLite transaction. These APIs are intentionally limited
 /// to the persistent client; the in-memory test client has no durable ledger.
 impl MlsClient<SqliteMlsProvider> {
+    /// Rotate the local MLS signature key through an authenticated self-update.
+    ///
+    /// The new private key, updated group state, profile metadata, exact Commit
+    /// bytes, and operation identity are committed atomically. Retrying the same
+    /// ID returns the exact same Commit and new public pin. Group-state changes
+    /// remain blocked until the caller records the relay's accepted receipt.
+    ///
+    /// The public BasicCredential identity label remains unchanged. This API
+    /// rotates the MLS signing key, not the SQLCipher profile-encryption key.
+    pub fn rotate_signing_credential_idempotent(
+        &mut self,
+        operation_id: OperationId,
+    ) -> Result<OperationOutcome<MlsSigningCredentialRotation>> {
+        let group = self
+            .group
+            .as_ref()
+            .ok_or_else(|| MlsClientError::new("signing-credential rotation requires an active MLS group"))?;
+        let group_id_object = group.group_id().clone();
+        let group_id = group_id_object
+            .tls_serialize_detached()
+            .map_err(MlsClientError::new)?;
+        let old_signing_public_key = self.signature_keys.to_public_vec();
+        let request_commitment = credential_rotation_store::request_commitment(
+            &self.identity,
+            &group_id,
+            &old_signing_public_key,
+        );
+        let connection = self
+            .transaction_connection
+            .clone()
+            .ok_or_else(|| MlsClientError::new("persistent credential-rotation journal is unavailable"))?;
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(MlsClientError::new)?;
+
+        if let Some(record) = credential_rotation_store::get(connection.as_ref(), operation_id)? {
+            if record.request_commitment != request_commitment {
+                return Err(MlsClientError::new(
+                    "credential-rotation operation ID was reused for a different profile, group, or signing key",
+                ));
+            }
+            self.validate_credential_rotation_record(&record)?;
+            let outcome = if record.delivered {
+                OperationOutcome::AlreadyCompleted
+            } else {
+                OperationOutcome::Pending(self.credential_rotation_artifact(&record)?)
+            };
+            transaction.commit().map_err(MlsClientError::new)?;
+            return Ok(outcome);
+        }
+
+        if credential_rotation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "another signing-credential rotation is pending; recover or acknowledge it before starting a new rotation",
+            ));
+        }
+        if group_invitation_store::has_pending(connection.as_ref())?
+            || welcome_store::has_pending(connection.as_ref())?
+            || control_operation_store::has_pending(connection.as_ref())?
+        {
+            return Err(MlsClientError::new(
+                "another MLS outbox, Welcome, or control review is pending; resolve it before rotating the signing credential",
+            ));
+        }
+
+        // Every operation registry enforces profile-wide ID uniqueness. The
+        // SQL triggers in credential_rotation_store provide the inverse guard.
+        if operation_store::get(connection.as_ref(), operation_id)?.is_some()
+            || key_package_store::get(connection.as_ref(), operation_id)?.is_some()
+            || welcome_store::get(connection.as_ref(), operation_id)?.is_some()
+            || group_invitation_store::get(connection.as_ref(), operation_id)?.is_some()
+            || control_operation_store::get(connection.as_ref(), operation_id)?.is_some()
+        {
+            return Err(MlsClientError::new(
+                "MLS operation ID is already used by another operation kind",
+            ));
+        }
+
+        let new_signature_keys = SignatureKeyPair::new(CIPHERSUITE.signature_algorithm())
+            .map_err(MlsClientError::new)?;
+        let new_signing_public_key = new_signature_keys.to_public_vec();
+        if new_signing_public_key == old_signing_public_key {
+            return Err(MlsClientError::new(
+                "generated signing key unexpectedly matches the active signing key",
+            ));
+        }
+        let new_credential = CredentialWithKey {
+            credential: BasicCredential::new(self.identity.clone()).into(),
+            signature_key: new_signing_public_key.clone().into(),
+        };
+
+        // OpenMLS stores signature keys separately from the group object. This
+        // insert is part of the same transaction as the self-update and journal.
+        new_signature_keys
+            .store(self.provider.storage())
+            .map_err(MlsClientError::new)?;
+
+        let mut group = self
+            .group
+            .take()
+            .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?;
+
+        let operation_result = (|| {
+            let new_signer = NewSignerBundle {
+                signer: &new_signature_keys,
+                credential_with_key: new_credential.clone(),
+            };
+            let commit_bundle = group
+                .self_update_with_new_signer(
+                    &self.provider,
+                    &self.signature_keys,
+                    new_signer,
+                    LeafNodeParameters::default(),
+                )
+                .map_err(MlsClientError::new)?;
+            let commit = commit_bundle
+                .commit()
+                .to_bytes()
+                .map_err(MlsClientError::new)?;
+            validate_wire_size(&commit)?;
+
+            // Commit the locally staged MLS transition before publishing its
+            // exact bytes in the durable outbox. Both remain in this transaction.
+            group
+                .merge_pending_commit(&self.provider)
+                .map_err(MlsClientError::new)?;
+
+            let generation = advance_profile_generation(connection.as_ref())?;
+            let mut metadata = load_client_metadata(connection.as_ref())?
+                .ok_or_else(|| MlsClientError::new("MLS profile metadata is missing"))?;
+            if metadata.identity != self.identity
+                || metadata.signing_public_key != old_signing_public_key
+            {
+                return Err(MlsClientError::new(
+                    "profile signing metadata changed during credential rotation",
+                ));
+            }
+            metadata.signing_public_key = new_signing_public_key.clone();
+            metadata.group_id = Some(
+                group
+                    .group_id()
+                    .tls_serialize_detached()
+                    .map_err(MlsClientError::new)?,
+            );
+            store_client_metadata(connection.as_ref(), &metadata)?;
+            credential_rotation_store::insert(
+                connection.as_ref(),
+                operation_id,
+                request_commitment,
+                &group_id,
+                &old_signing_public_key,
+                &new_signing_public_key,
+                &commit,
+                generation,
+            )?;
+            Ok(commit)
+        })();
+
+        match operation_result {
+            Ok(commit) => match transaction.commit() {
+                Ok(()) => {
+                    let credential_pin =
+                        MlsCredentialPin::new(&self.identity, &new_signing_public_key)?;
+                    self.group = Some(group);
+                    self.signature_keys = new_signature_keys;
+                    self.credential = new_credential;
+                    Ok(OperationOutcome::Pending(MlsSigningCredentialRotation {
+                        commit,
+                        credential_pin,
+                    }))
+                }
+                Err(commit_error) => {
+                    let commit_error = MlsClientError::new(commit_error);
+                    let restore_group = self.restore_group(&group_id_object);
+                    let restore_signer = self.restore_profile_signer();
+                    match (restore_group, restore_signer) {
+                        (Ok(()), Ok(())) => Err(commit_error),
+                        (Err(group_error), Ok(())) => Err(MlsClientError::new(format!(
+                            "{commit_error}; persisted MLS group could not be reloaded: {group_error}"
+                        ))),
+                        (Ok(()), Err(signer_error)) => Err(MlsClientError::new(format!(
+                            "{commit_error}; persisted signing credential could not be reloaded: {signer_error}"
+                        ))),
+                        (Err(group_error), Err(signer_error)) => Err(MlsClientError::new(format!(
+                            "{commit_error}; persisted MLS group reload failed: {group_error}; signing credential reload failed: {signer_error}"
+                        ))),
+                    }
+                }
+            },
+            Err(operation_error) => {
+                let rollback_result = transaction.rollback();
+                let restore_group = self.restore_group(&group_id_object);
+                let restore_signer = self.restore_profile_signer();
+                match (rollback_result, restore_group, restore_signer) {
+                    (Ok(()), Ok(()), Ok(())) => Err(operation_error),
+                    (Err(rollback_error), Ok(()), Ok(())) => Err(MlsClientError::new(format!(
+                        "{operation_error}; signing-credential transaction rollback failed: {rollback_error}"
+                    ))),
+                    (Ok(()), Err(group_error), Ok(())) => Err(MlsClientError::new(format!(
+                        "{operation_error}; persisted MLS group reload failed: {group_error}"
+                    ))),
+                    (Ok(()), Ok(()), Err(signer_error)) => Err(MlsClientError::new(format!(
+                        "{operation_error}; persisted signing credential reload failed: {signer_error}"
+                    ))),
+                    (Err(rollback_error), Err(group_error), Err(signer_error)) => Err(
+                        MlsClientError::new(format!(
+                            "{operation_error}; rollback failed: {rollback_error}; group reload failed: {group_error}; signing credential reload failed: {signer_error}"
+                        )),
+                    ),
+                    (Err(rollback_error), Err(group_error), Ok(())) => Err(MlsClientError::new(
+                        format!(
+                            "{operation_error}; rollback failed: {rollback_error}; group reload failed: {group_error}"
+                        ),
+                    )),
+                    (Err(rollback_error), Ok(()), Err(signer_error)) => Err(MlsClientError::new(
+                        format!(
+                            "{operation_error}; rollback failed: {rollback_error}; signing credential reload failed: {signer_error}"
+                        ),
+                    )),
+                    (Ok(()), Err(group_error), Err(signer_error)) => Err(MlsClientError::new(
+                        format!(
+                            "{operation_error}; group reload failed: {group_error}; signing credential reload failed: {signer_error}"
+                        ),
+                    )),
+                }
+            }
+        }
+    }
+
+    /// Recover the exact pending self-update Commit and the new public pin.
+    pub fn recover_signing_credential_rotation(
+        &self,
+        operation_id: OperationId,
+    ) -> Result<OperationOutcome<MlsSigningCredentialRotation>> {
+        self.with_operation_ledger_transaction(|connection| {
+            let record = credential_rotation_store::get(connection, operation_id)?
+                .ok_or_else(|| MlsClientError::new("signing-credential rotation is not in the outbox"))?;
+            self.validate_credential_rotation_record(&record)?;
+            if record.delivered {
+                return Ok(OperationOutcome::AlreadyCompleted);
+            }
+            Ok(OperationOutcome::Pending(
+                self.credential_rotation_artifact(&record)?,
+            ))
+        })
+    }
+
+    /// Confirm relay acceptance of the exact self-update Commit. The old
+    /// signing private key is deleted in the same transaction as the terminal
+    /// outbox tombstone; repeating the acknowledgement is idempotent.
+    pub fn mark_signing_credential_rotation_delivered(
+        &self,
+        operation_id: OperationId,
+    ) -> Result<()> {
+        self.with_operation_ledger_transaction(|connection| {
+            let record = credential_rotation_store::get(connection, operation_id)?
+                .ok_or_else(|| MlsClientError::new("signing-credential rotation is not in the outbox"))?;
+            self.validate_credential_rotation_record(&record)?;
+            if record.delivered {
+                return Ok(());
+            }
+            SignatureKeyPair::delete(
+                self.provider.storage(),
+                &record.old_signing_public_key,
+                CIPHERSUITE.signature_algorithm(),
+            )
+            .map_err(MlsClientError::new)?;
+            credential_rotation_store::mark_delivered(connection, operation_id)?;
+            advance_profile_generation(connection)?;
+            Ok(())
+        })
+    }
+
+    fn validate_credential_rotation_record(
+        &self,
+        record: &credential_rotation_store::StoredCredentialRotation,
+    ) -> Result<()> {
+        if record.generation > self.provider.state_generation()? {
+            return Err(MlsClientError::new(
+                "credential-rotation generation is ahead of the profile generation",
+            ));
+        }
+        let group_id = self.current_group_id_bytes()?;
+        if group_id != record.group_id {
+            return Err(MlsClientError::new(
+                "credential-rotation outbox refers to a different active MLS group",
+            ));
+        }
+        if record.new_signing_public_key != self.signature_keys.to_public_vec() {
+            return Err(MlsClientError::new(
+                "credential-rotation outbox new key does not match the active profile signer",
+            ));
+        }
+        if record.old_signing_public_key == record.new_signing_public_key {
+            return Err(MlsClientError::new(
+                "credential-rotation outbox contains identical old and new signing keys",
+            ));
+        }
+        Ok(())
+    }
+
+    fn credential_rotation_artifact(
+        &self,
+        record: &credential_rotation_store::StoredCredentialRotation,
+    ) -> Result<MlsSigningCredentialRotation> {
+        let commit = record.commit.clone().ok_or_else(|| {
+            MlsClientError::new("pending credential rotation has no recoverable Commit")
+        })?;
+        let credential_pin =
+            MlsCredentialPin::new(&self.identity, &record.new_signing_public_key)?;
+        Ok(MlsSigningCredentialRotation {
+            commit,
+            credential_pin,
+        })
+    }
+
+    fn restore_profile_signer(&mut self) -> Result<()> {
+        let metadata = self
+            .provider
+            .load_metadata()?
+            .ok_or_else(|| MlsClientError::new("MLS profile metadata is missing"))?;
+        if metadata.identity != self.identity {
+            return Err(MlsClientError::new(
+                "restored profile identity does not match this client",
+            ));
+        }
+        let signature_keys = SignatureKeyPair::read(
+            self.provider.storage(),
+            &metadata.signing_public_key,
+            CIPHERSUITE.signature_algorithm(),
+        )
+        .ok_or_else(|| {
+            MlsClientError::new("restored MLS signing key is missing from profile storage")
+        })?;
+        self.credential = CredentialWithKey {
+            credential: BasicCredential::new(self.identity.clone()).into(),
+            signature_key: signature_keys.to_public_vec().into(),
+        };
+        self.signature_keys = signature_keys;
+        Ok(())
+    }
+
     /// Create a new MLS group and persist its exact Commit/Welcome pair as one
     /// retryable outbound invitation operation.
     ///
