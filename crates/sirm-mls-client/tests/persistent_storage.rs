@@ -980,7 +980,8 @@ fn idempotent_welcome_acceptance_recovers_completed_group_after_restart() {
         OperationOutcome::AlreadyCompleted
     );
     assert!(
-        bob.create_key_package_idempotent(join_operation_id).is_err(),
+        bob.create_key_package_idempotent(join_operation_id)
+            .is_err(),
         "a Welcome operation ID cannot be reused for KeyPackage creation"
     );
     assert!(
@@ -992,7 +993,8 @@ fn idempotent_welcome_acceptance_recovers_completed_group_after_restart() {
     bob.join_group_idempotent(join_operation_id, &invitation.welcome, &alice_pin)
         .expect("retry completed Welcome acceptance");
     assert_eq!(
-        bob.local_state_generation().expect("generation after retry"),
+        bob.local_state_generation()
+            .expect("generation after retry"),
         generation_after_join
     );
 
@@ -1002,7 +1004,8 @@ fn idempotent_welcome_acceptance_recovers_completed_group_after_restart() {
     bob.recover_join_group(join_operation_id)
         .expect("recover completed Welcome tombstone after restart");
     assert_eq!(
-        bob.local_state_generation().expect("generation after tombstone recovery"),
+        bob.local_state_generation()
+            .expect("generation after tombstone recovery"),
         generation_after_join
     );
 }
@@ -1029,9 +1032,8 @@ fn idempotent_welcome_rejection_consumes_key_package_and_persists_rejected_tombs
     let invitation = alice
         .create_group_and_invite(&key_package, &bob_pin)
         .expect("create Welcome for Bob");
-    let wrong_pin =
-        MlsCredentialPin::new(b"not-alice", alice_pin.signature_public_key())
-            .expect("construct wrong inviter pin");
+    let wrong_pin = MlsCredentialPin::new(b"not-alice", alice_pin.signature_public_key())
+        .expect("construct wrong inviter pin");
 
     assert!(
         bob.join_group_idempotent(join_operation_id, &invitation.welcome, &wrong_pin)
