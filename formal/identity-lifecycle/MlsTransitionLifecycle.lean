@@ -584,6 +584,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (applicationNotAcknowledged : state.applicationAcknowledged = false)
       (relayNotAcknowledged : state.relayAcknowledged = false)
       (outboundDeliveryNotAcknowledged : state.relayDeliveryAcknowledged = false)
+      (credentialUpdateNotAcknowledged : state.credentialUpdateAcknowledged = false)
       : TransitionStep state
           { state with
             phase := .ready
@@ -632,6 +633,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (applicationNotAcknowledged : state.applicationAcknowledged = false)
       (relayNotAcknowledged : state.relayAcknowledged = false)
       (outboundDeliveryNotAcknowledged : state.relayDeliveryAcknowledged = false)
+      (credentialUpdateNotAcknowledged : state.credentialUpdateAcknowledged = false)
       : TransitionStep state
           { state with
             phase := .ready
@@ -909,7 +911,8 @@ theorem matching_published_retry_returns_durable_result
     (resultIsDurable : state.resultDurable = true)
     (applicationWasNotAcknowledged : state.applicationAcknowledged = false)
     (outboundDeliveryWasNotAcknowledged : state.relayDeliveryAcknowledged = false)
-    (controlReviewWasNotDecided : state.controlReviewDecided = false) :
+    (controlReviewWasNotDecided : state.controlReviewDecided = false)
+    (credentialUpdateWasNotAcknowledged : state.credentialUpdateAcknowledged = false) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .returnPublishedResult := by
   have ledgerIdsAreUnique' :
@@ -918,7 +921,8 @@ theorem matching_published_retry_returns_durable_result
   simp [retryDisposition, CompletedOperationIdsUnique, ledgerIsDurable,
     ledgerIdsAreUnique', journalMatches, isPublished, anchorIsAvailable,
     databaseMatchesAnchor, resultIsDurable, applicationWasNotAcknowledged,
-    outboundDeliveryWasNotAcknowledged, controlReviewWasNotDecided]
+    outboundDeliveryWasNotAcknowledged, controlReviewWasNotDecided,
+    credentialUpdateWasNotAcknowledged]
 
 theorem acknowledged_inbound_retry_resumes_without_redelivery
     (state : ProfileState)
