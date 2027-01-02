@@ -308,7 +308,7 @@ pub(crate) fn mark_staged(
     key_package_consumed: bool,
     generation: u64,
 ) -> Result<()> {
-    connection
+    let changed = connection
         .execute(
             &format!(
                 "UPDATE {TABLE}
@@ -324,6 +324,11 @@ pub(crate) fn mark_staged(
             ],
         )
         .map_err(MlsClientError::new)?;
+    if changed != 1 {
+        return Err(MlsClientError::new(
+            "Welcome operation could not advance to the staged state",
+        ));
+    }
     Ok(())
 }
 
@@ -360,7 +365,7 @@ fn mark_terminal(
             "invalid terminal state for Welcome operation",
         ));
     }
-    connection
+    let changed = connection
         .execute(
             &format!(
                 "UPDATE {TABLE}
@@ -379,6 +384,11 @@ fn mark_terminal(
             ],
         )
         .map_err(MlsClientError::new)?;
+    if changed != 1 {
+        return Err(MlsClientError::new(
+            "Welcome operation could not enter its terminal state",
+        ));
+    }
     Ok(())
 }
 
