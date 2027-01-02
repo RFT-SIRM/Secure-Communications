@@ -18,9 +18,9 @@ pub mod anchor;
 mod key_package_store;
 mod operation_store;
 pub mod operations;
-mod welcome_store;
 pub mod relay;
 pub mod storage;
+mod welcome_store;
 pub use operations::{OperationId, OperationOutcome, RelayDeliveryId};
 pub use storage::{SqliteJsonCodec, SqliteMlsProvider};
 
