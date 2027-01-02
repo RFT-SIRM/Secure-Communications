@@ -744,6 +744,427 @@ impl MlsClient<SqliteMlsProvider> {
         self.with_key_package_creation_transaction(operation_id, request_commitment)
     }
 
+    /// Accept an MLS Welcome as one durable, idempotent operation.
+    ///
+    /// The operation ID must be a cryptographically random 128-bit value and
+    /// must be retained until this call succeeds. The exact Welcome bytes and
+    /// inviter pin are bound to that ID. A retry returns success for a
+    /// completed operation, resumes a prepared/staged operation after restart,
+    /// and rejects reuse of the ID with different bytes or a different pin.
+    ///
+    /// The matching private KeyPackageBundle is retained inside the encrypted
+    /// profile until the group import and completion tombstone commit together.
+    pub fn join_group_idempotent(
+        &mut self,
+        operation_id: OperationId,
+        welcome_bytes: &[u8],
+        expected_inviter: &MlsCredentialPin,
+    ) -> Result<()> {
+        validate_wire_size(welcome_bytes)?;
+        let commitment =
+            welcome_store::request_commitment(&self.identity, welcome_bytes, expected_inviter);
+        match self.prepare_welcome_join(
+            operation_id,
+            commitment,
+            welcome_bytes,
+            expected_inviter,
+        )? {
+            welcome_store::WelcomeOperationState::Completed => {
+                if self.group.is_some() {
+                    Ok(())
+                } else {
+                    Err(MlsClientError::new(
+                        "completed Welcome operation has no restored MLS group",
+                    ))
+                }
+            }
+            welcome_store::WelcomeOperationState::Rejected => Err(MlsClientError::new(
+                "this Welcome acceptance operation was already rejected",
+            )),
+            welcome_store::WelcomeOperationState::Prepared
+            | welcome_store::WelcomeOperationState::Staged => {
+                self.execute_welcome_join(operation_id, false)
+            }
+        }
+    }
+
+    /// Resume a prepared or staged Welcome acceptance after process restart.
+    ///
+    /// The original Welcome bytes, inviter pin, and protected KeyPackageBundle
+    /// are recovered from the SQLCipher journal; the caller does not need to
+    /// keep those values in memory or fetch the Welcome again.
+    pub fn recover_join_group(&mut self, operation_id: OperationId) -> Result<()> {
+        let record = self.with_operation_ledger_transaction(|connection| {
+            welcome_store::get(connection, operation_id)?
+                .ok_or_else(|| MlsClientError::new("Welcome operation is not in the journal"))
+        })?;
+        match record.state {
+            welcome_store::WelcomeOperationState::Completed => {
+                if self.group.is_some() {
+                    Ok(())
+                } else {
+                    Err(MlsClientError::new(
+                        "completed Welcome operation has no restored MLS group",
+                    ))
+                }
+            }
+            welcome_store::WelcomeOperationState::Rejected => Err(MlsClientError::new(
+                "this Welcome acceptance operation was already rejected",
+            )),
+            welcome_store::WelcomeOperationState::Prepared
+            | welcome_store::WelcomeOperationState::Staged => {
+                self.execute_welcome_join(operation_id, false)
+            }
+        }
+    }
+
+    fn prepare_welcome_join(
+        &self,
+        operation_id: OperationId,
+        request_commitment: [u8; 32],
+        welcome_bytes: &[u8],
+        expected_inviter: &MlsCredentialPin,
+    ) -> Result<welcome_store::WelcomeOperationState> {
+        let connection = self
+            .transaction_connection
+            .as_ref()
+            .ok_or_else(|| MlsClientError::new("persistent Welcome journal is unavailable"))?;
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(MlsClientError::new)?;
+
+        if let Some(record) = welcome_store::get(connection.as_ref(), operation_id)? {
+            if record.request_commitment != request_commitment {
+                return Err(MlsClientError::new(
+                    "Welcome operation ID was reused with different Welcome bytes or inviter pin",
+                ));
+            }
+            transaction.commit().map_err(MlsClientError::new)?;
+            return Ok(record.state);
+        }
+
+        if self.group.is_some() {
+            return Err(MlsClientError::new(
+                "client already belongs to an MLS group",
+            ));
+        }
+        if operation_store::get(connection.as_ref(), operation_id)?.is_some()
+            || key_package_store::get(connection.as_ref(), operation_id)?.is_some()
+        {
+            return Err(MlsClientError::new(
+                "MLS operation ID is already used by another operation kind",
+            ));
+        }
+
+        let welcome_message =
+            MlsMessageIn::tls_deserialize_exact(welcome_bytes).map_err(MlsClientError::new)?;
+        let welcome = match welcome_message.extract() {
+            MlsMessageBodyIn::Welcome(welcome) => welcome,
+            _ => return Err(MlsClientError::new("expected an MLS Welcome message")),
+        };
+        if welcome.ciphersuite() != CIPHERSUITE {
+            return Err(MlsClientError::new(
+                "Welcome uses an unsupported ciphersuite",
+            ));
+        }
+
+        let mut matching_bundle = None;
+        for secret in welcome.secrets() {
+            let key_package_ref = secret.new_member();
+            let bundle = self
+                .provider
+                .storage()
+                .key_package::<_, openmls::key_packages::KeyPackageBundle>(key_package_ref)
+                .map_err(MlsClientError::new)?;
+            if let Some(bundle) = bundle {
+                if matching_bundle.is_some() {
+                    return Err(MlsClientError::new(
+                        "Welcome matches more than one locally stored KeyPackage",
+                    ));
+                }
+                let actual_ref = bundle
+                    .key_package()
+                    .hash_ref(self.provider.crypto())
+                    .map_err(MlsClientError::new)?;
+                if actual_ref.as_slice() != key_package_ref.as_slice() {
+                    return Err(MlsClientError::new(
+                        "stored KeyPackage does not match the Welcome reference",
+                    ));
+                }
+                matching_bundle = Some((key_package_ref.clone(), bundle));
+            }
+        }
+        let (key_package_ref, bundle) = matching_bundle.ok_or_else(|| {
+            MlsClientError::new("Welcome has no matching locally stored private KeyPackage")
+        })?;
+
+        let serialized_bundle = Zeroizing::new(
+            serde_json::to_vec(&bundle).map_err(MlsClientError::new)?,
+        );
+        if serialized_bundle.len() > MAX_STAGED_KEY_PACKAGE_BUNDLE_BYTES {
+            return Err(MlsClientError::new(
+                "serialized KeyPackageBundle exceeds the protected Welcome journal limit",
+            ));
+        }
+        let generation = self.provider.state_generation()?;
+        welcome_store::insert_prepared(
+            connection.as_ref(),
+            operation_id,
+            request_commitment,
+            key_package_ref.as_slice(),
+            welcome_bytes,
+            expected_inviter,
+            serialized_bundle.as_slice(),
+            generation,
+        )?;
+        transaction.commit().map_err(MlsClientError::new)?;
+        Ok(welcome_store::WelcomeOperationState::Prepared)
+    }
+
+    fn execute_welcome_join(
+        &mut self,
+        operation_id: OperationId,
+        interrupt_after_staging: bool,
+    ) -> Result<()> {
+        let record = self.with_operation_ledger_transaction(|connection| {
+            welcome_store::get(connection, operation_id)?
+                .ok_or_else(|| MlsClientError::new("Welcome operation is not in the journal"))
+        })?;
+        match record.state {
+            welcome_store::WelcomeOperationState::Completed => {
+                return if self.group.is_some() {
+                    Ok(())
+                } else {
+                    Err(MlsClientError::new(
+                        "completed Welcome operation has no restored MLS group",
+                    ))
+                };
+            }
+            welcome_store::WelcomeOperationState::Rejected => {
+                return Err(MlsClientError::new(
+                    "this Welcome acceptance operation was already rejected",
+                ));
+            }
+            welcome_store::WelcomeOperationState::Prepared
+            | welcome_store::WelcomeOperationState::Staged => {}
+        }
+        if self.group.is_some() {
+            return Err(MlsClientError::new(
+                "profile contains a group while a Welcome operation is still pending",
+            ));
+        }
+
+        let welcome_bytes = record
+            .welcome_bytes
+            .as_deref()
+            .ok_or_else(|| MlsClientError::new("pending Welcome bytes are missing"))?;
+        let inviter_identity = record
+            .inviter_identity
+            .as_deref()
+            .ok_or_else(|| MlsClientError::new("pending inviter identity is missing"))?;
+        let inviter_signature_public_key = record
+            .inviter_signature_public_key
+            .as_ref()
+            .ok_or_else(|| MlsClientError::new("pending inviter signing-key pin is missing"))?;
+        let bundle_bytes = record
+            .key_package_bundle
+            .as_deref()
+            .ok_or_else(|| MlsClientError::new("pending KeyPackage recovery material is missing"))?;
+
+        let welcome_message =
+            MlsMessageIn::tls_deserialize_exact(welcome_bytes).map_err(MlsClientError::new)?;
+        let welcome = match welcome_message.extract() {
+            MlsMessageBodyIn::Welcome(welcome) => welcome,
+            _ => return Err(MlsClientError::new("journaled message is not an MLS Welcome")),
+        };
+        if welcome.ciphersuite() != CIPHERSUITE {
+            return Err(MlsClientError::new(
+                "journaled Welcome uses an unsupported ciphersuite",
+            ));
+        }
+        let key_package_ref = welcome
+            .secrets()
+            .iter()
+            .find(|secret| secret.new_member().as_slice() == record.key_package_ref.as_slice())
+            .map(|secret| secret.new_member().clone())
+            .ok_or_else(|| {
+                MlsClientError::new("journaled Welcome does not contain its KeyPackage reference")
+            })?;
+
+        let recovery_bundle: openmls::key_packages::KeyPackageBundle =
+            serde_json::from_slice(bundle_bytes).map_err(MlsClientError::new)?;
+        let recovered_ref = recovery_bundle
+            .key_package()
+            .hash_ref(self.provider.crypto())
+            .map_err(MlsClientError::new)?;
+        if recovered_ref.as_slice() != record.key_package_ref.as_slice() {
+            return Err(MlsClientError::new(
+                "protected KeyPackageBundle does not match the journaled reference",
+            ));
+        }
+
+        let connection = self
+            .transaction_connection
+            .clone()
+            .ok_or_else(|| MlsClientError::new("persistent Welcome journal is unavailable"))?;
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(MlsClientError::new)?;
+
+        let existing_bundle = self
+            .provider
+            .storage()
+            .key_package::<_, openmls::key_packages::KeyPackageBundle>(&key_package_ref)
+            .map_err(MlsClientError::new)?;
+        match record.state {
+            welcome_store::WelcomeOperationState::Prepared => {
+                let existing_bundle = existing_bundle.ok_or_else(|| {
+                    MlsClientError::new(
+                        "prepared Welcome lost its live KeyPackage before staging; refusing recovery",
+                    )
+                })?;
+                let existing_bytes =
+                    Zeroizing::new(serde_json::to_vec(&existing_bundle).map_err(MlsClientError::new)?);
+                if existing_bytes.as_slice() != bundle_bytes {
+                    return Err(MlsClientError::new(
+                        "live KeyPackageBundle differs from the prepared Welcome recovery copy",
+                    ));
+                }
+            }
+            welcome_store::WelcomeOperationState::Staged => {
+                if record.key_package_consumed {
+                    if existing_bundle.is_some() {
+                        return Err(MlsClientError::new(
+                            "staged Welcome says its KeyPackage was consumed but the live bundle exists",
+                        ));
+                    }
+                    self.provider
+                        .storage()
+                        .write_key_package(&key_package_ref, &recovery_bundle)
+                        .map_err(MlsClientError::new)?;
+                } else {
+                    let existing_bundle = existing_bundle.ok_or_else(|| {
+                        MlsClientError::new(
+                            "staged Welcome lost a reusable KeyPackage that OpenMLS did not consume",
+                        )
+                    })?;
+                    let existing_bytes = Zeroizing::new(
+                        serde_json::to_vec(&existing_bundle).map_err(MlsClientError::new)?,
+                    );
+                    if existing_bytes.as_slice() != bundle_bytes {
+                        return Err(MlsClientError::new(
+                            "live reusable KeyPackage differs from the staged Welcome recovery copy",
+                        ));
+                    }
+                }
+            }
+            welcome_store::WelcomeOperationState::Completed
+            | welcome_store::WelcomeOperationState::Rejected => {
+                return Err(MlsClientError::new(
+                    "terminal Welcome operation unexpectedly entered staging",
+                ));
+            }
+        }
+
+        let config = MlsGroupJoinConfig::builder()
+            .use_ratchet_tree_extension(true)
+            .build();
+        let staged_result =
+            StagedWelcome::new_from_welcome(&self.provider, &config, welcome, None)
+                .map_err(MlsClientError::new);
+
+        let package_remains = self
+            .provider
+            .storage()
+            .key_package::<_, openmls::key_packages::KeyPackageBundle>(&key_package_ref)
+            .map_err(MlsClientError::new)?
+            .is_some();
+        let key_package_consumed = !package_remains;
+
+        match record.state {
+            welcome_store::WelcomeOperationState::Prepared => {
+                let generation = if key_package_consumed {
+                    key_package_store::mark_consumed_by_ref(
+                        connection.as_ref(),
+                        &record.key_package_ref,
+                    )?;
+                    advance_profile_generation(connection.as_ref())?
+                } else {
+                    self.provider.state_generation()?
+                };
+                match &staged_result {
+                    Ok(_) => welcome_store::mark_staged(
+                        connection.as_ref(),
+                        operation_id,
+                        key_package_consumed,
+                        generation,
+                    )?,
+                    Err(_) => {
+                        welcome_store::mark_rejected(connection.as_ref(), operation_id)?;
+                    }
+                }
+            }
+            welcome_store::WelcomeOperationState::Staged => {
+                if key_package_consumed != record.key_package_consumed {
+                    return Err(MlsClientError::new(
+                        "replayed Welcome staging changed its recorded KeyPackage consumption state",
+                    ));
+                }
+            }
+            welcome_store::WelcomeOperationState::Completed
+            | welcome_store::WelcomeOperationState::Rejected => unreachable!(),
+        }
+
+        if staged_result.is_err()
+            && record.state == welcome_store::WelcomeOperationState::Staged
+            && !record.key_package_consumed
+        {
+            transaction.rollback().map_err(MlsClientError::new)?;
+            return staged_result.map(|_| ());
+        }
+
+        transaction.commit().map_err(MlsClientError::new)?;
+        let staged = staged_result?;
+
+        if interrupt_after_staging {
+            return Err(MlsClientError::new(
+                "injected interruption after durable Welcome staging",
+            ));
+        }
+
+        let inviter_matches = match staged.welcome_sender() {
+            Ok(inviter_leaf) => {
+                inviter_leaf.credential().serialized_content() == inviter_identity
+                    && inviter_leaf.signature_key().as_slice()
+                        == inviter_signature_public_key.as_slice()
+            }
+            Err(_) => false,
+        };
+        if !inviter_matches {
+            self.with_operation_ledger_transaction(|connection| {
+                welcome_store::mark_rejected(connection, operation_id)
+            })?;
+            return Err(MlsClientError::new(
+                "Welcome sender credential does not match the trusted identity and signing-key pin",
+            ));
+        }
+
+        let group = self.with_storage_transaction(|| {
+            let group = staged
+                .into_group(&self.provider)
+                .map_err(MlsClientError::new)?;
+            self.persist_metadata(Some(&group))?;
+            let connection = self
+                .transaction_connection
+                .as_ref()
+                .ok_or_else(|| MlsClientError::new("persistent Welcome journal is unavailable"))?;
+            welcome_store::mark_completed(connection.as_ref(), operation_id)?;
+            Ok(group)
+        })?;
+        self.group = Some(group);
+        Ok(())
+    }
+
     /// Recover the status of a previously created one-time KeyPackage by its
     /// operation ID, including after the profile has been reopened.
     pub fn recover_key_package_operation(
