@@ -592,6 +592,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
             stagedDatabaseDurable := false
             journalDurable := false
             resultDurable := false
+            credentialUpdateAcknowledged := false
             controlReviewPending := false
             controlReviewDecided := false }
 
@@ -643,6 +644,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
             stagedDatabaseDurable := false
             journalDurable := false
             resultDurable := false
+            credentialUpdateAcknowledged := false
             controlReviewPending := false
             controlReviewDecided := false }
 
