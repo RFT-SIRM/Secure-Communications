@@ -949,33 +949,44 @@ impl MlsClient<SqliteMlsProvider> {
         &mut self,
         operation_id: OperationId,
     ) -> Result<OperationOutcome<MlsSigningCredentialRotation>> {
-        let group = self.group.as_ref().ok_or_else(|| {
-            MlsClientError::new("signing-credential rotation requires an active MLS group")
-        })?;
-        if group.members().count() != 2 {
-            return Err(MlsClientError::new(
-                "signing-credential rotation currently requires a two-member MLS group",
-            ));
-        }
-        let own_leaf_index = group.own_leaf_index();
-        let mut peers = group
-            .members()
-            .filter(|member| member.index != own_leaf_index);
-        let peer = peers
-            .next()
-            .ok_or_else(|| MlsClientError::new("two-member MLS group has no remote peer"))?;
-        if peers.next().is_some() {
-            return Err(MlsClientError::new(
-                "signing-credential rotation currently supports exactly one remote peer",
-            ));
-        }
-        let peer_identity = peer.credential.serialized_content().to_vec();
-        let peer_signing_public_key = peer.signature_key.clone();
-        let _peer_pin = MlsCredentialPin::new(&peer_identity, &peer_signing_public_key)?;
-        let group_id_object = group.group_id().clone();
-        let group_id = group_id_object
-            .tls_serialize_detached()
-            .map_err(MlsClientError::new)?;
+        // Copy the active group ID and sole peer pin in a bounded borrow
+        // scope. No iterator or member reference may survive into the write
+        // transaction below, which replaces the in-memory group state.
+        let (group_id_object, group_id, peer_identity, peer_signing_public_key) = {
+            let group = self.group.as_ref().ok_or_else(|| {
+                MlsClientError::new("signing-credential rotation requires an active MLS group")
+            })?;
+            if group.members().count() != 2 {
+                return Err(MlsClientError::new(
+                    "signing-credential rotation currently requires a two-member MLS group",
+                ));
+            }
+            let own_leaf_index = group.own_leaf_index();
+            let mut peers = group
+                .members()
+                .filter(|member| member.index != own_leaf_index);
+            let peer = peers
+                .next()
+                .ok_or_else(|| MlsClientError::new("two-member MLS group has no remote peer"))?;
+            let peer_identity = peer.credential.serialized_content().to_vec();
+            let peer_signing_public_key = peer.signature_key.clone();
+            if peers.next().is_some() {
+                return Err(MlsClientError::new(
+                    "signing-credential rotation currently supports exactly one remote peer",
+                ));
+            }
+            MlsCredentialPin::new(&peer_identity, &peer_signing_public_key)?;
+            let group_id_object = group.group_id().clone();
+            let group_id = group_id_object
+                .tls_serialize_detached()
+                .map_err(MlsClientError::new)?;
+            (
+                group_id_object,
+                group_id,
+                peer_identity,
+                peer_signing_public_key,
+            )
+        };
         let current_signing_public_key = self.signature_keys.to_public_vec();
         let connection = self.transaction_connection.clone().ok_or_else(|| {
             MlsClientError::new("persistent credential-rotation journal is unavailable")
