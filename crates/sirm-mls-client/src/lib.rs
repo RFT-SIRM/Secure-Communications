@@ -113,6 +113,45 @@ impl MlsCredentialPin {
     }
 }
 
+/// Kind of authenticated inbound MLS control message awaiting application review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum MlsControlMessageKind {
+    Proposal,
+    Commit,
+}
+
+/// Public summary of a proposal covered by a standalone Proposal or staged Commit.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MlsControlProposalSummary {
+    /// Human-readable OpenMLS proposal variant, such as `Remove` or `Add`.
+    pub proposal_type: String,
+    /// Authenticated MLS proposal reference.
+    pub proposal_reference: Vec<u8>,
+    /// Target leaf index for a Remove proposal, when applicable.
+    pub removed_member_leaf_index: Option<String>,
+    /// BasicCredential identity in an Add proposal's KeyPackage, when applicable.
+    pub added_member_identity: Option<Vec<u8>>,
+}
+
+/// Authenticated, durable review information for an inbound Proposal or Commit.
+///
+/// A pending review means the sender ratchet update and this review record are
+/// already committed. The application must explicitly approve or reject a
+/// standalone Proposal; a staged Commit may only be approved, because its
+/// sender ratchet has already been consumed and it advances the group epoch.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MlsControlMessageReview {
+    pub operation_id: OperationId,
+    pub kind: MlsControlMessageKind,
+    pub group_id: Vec<u8>,
+    pub source_epoch: u64,
+    pub target_epoch: Option<u64>,
+    pub sender_pin: MlsCredentialPin,
+    pub sender_leaf_index: String,
+    pub proposals: Vec<MlsControlProposalSummary>,
+    pub self_removed: bool,
+}
+
 /// One local MLS client, parameterized by its OpenMLS provider.
 ///
 /// The default provider is ephemeral and intended for tests. Use
