@@ -152,9 +152,7 @@ pub struct MlsControlMessageReview {
     pub self_removed: bool,
 }
 
-fn summarize_control_proposal(
-    queued: &QueuedProposal,
-) -> MlsControlProposalSummary {
+fn summarize_control_proposal(queued: &QueuedProposal) -> MlsControlProposalSummary {
     let (removed_member_leaf_index, added_member_identity) = match queued.proposal() {
         Proposal::Remove(proposal) => (Some(proposal.removed().to_string()), None),
         Proposal::Add(proposal) => (
@@ -185,7 +183,10 @@ fn control_review_from_content(
     sender: &Sender,
     sender_pin: MlsCredentialPin,
     content: ProcessedMessageContent,
-) -> Result<(MlsControlMessageReview, control_operation_store::StoredControlPayload)> {
+ ) -> Result<(
+    MlsControlMessageReview,
+    control_operation_store::StoredControlPayload,
+)> {
     let sender_index = match sender {
         Sender::Member(index) => *index,
         _ => {
@@ -1160,11 +1161,9 @@ impl MlsClient<SqliteMlsProvider> {
             let outcome = if record.state.is_terminal() {
                 OperationOutcome::AlreadyCompleted
             } else {
-                let review = serde_json::from_slice(
-                    record.review.as_deref().ok_or_else(|| {
-                        MlsClientError::new("pending control operation has no review summary")
-                    })?,
-                )
+                let review = serde_json::from_slice(record.review.as_deref().ok_or_else(
+                    || MlsClientError::new("pending control operation has no review summary"),
+                )?)
                 .map_err(MlsClientError::new)?;
                 OperationOutcome::Pending(review)
             };
@@ -1332,17 +1331,17 @@ impl MlsClient<SqliteMlsProvider> {
         operation_id: OperationId,
     ) -> Result<OperationOutcome<MlsControlMessageReview>> {
         self.with_operation_ledger_transaction(|connection| {
-            let record = control_operation_store::get(connection, operation_id)?
-                .ok_or_else(|| MlsClientError::new("MLS control operation is not in the journal"))?;
+            let record =
+                control_operation_store::get(connection, operation_id)?.ok_or_else(|| {
+                    MlsClientError::new("MLS control operation is not in the journal")
+                })?;
             self.validate_control_operation_generation(&record)?;
             if record.state.is_terminal() {
                 return Ok(OperationOutcome::AlreadyCompleted);
             }
-            let review = serde_json::from_slice(
-                record.review.as_deref().ok_or_else(|| {
-                    MlsClientError::new("pending control operation has no review summary")
-                })?,
-            )
+            let review = serde_json::from_slice(record.review.as_deref().ok_or_else(
+                || MlsClientError::new("pending control operation has no review summary"),
+            )?)
             .map_err(MlsClientError::new)?;
             Ok(OperationOutcome::Pending(review))
         })
@@ -1465,9 +1464,10 @@ impl MlsClient<SqliteMlsProvider> {
     /// consumed sender-ratchet update and a tombstone; a Commit cannot be
     /// rejected because the sender's ratchet has already advanced to it.
     pub fn reject_inbound_proposal(&self, operation_id: OperationId) -> Result<()> {
-        let connection = self.transaction_connection.as_ref().ok_or_else(|| {
-            MlsClientError::new("persistent MLS control journal is unavailable")
-        })?;
+        let connection = self
+            .transaction_connection
+            .as_ref()
+            .ok_or_else(|| MlsClientError::new("persistent MLS control journal is unavailable"))?;
         let transaction = connection
             .unchecked_transaction()
             .map_err(MlsClientError::new)?;
@@ -1479,11 +1479,9 @@ impl MlsClient<SqliteMlsProvider> {
                 transaction.commit().map_err(MlsClientError::new)?;
                 Ok(())
             }
-            control_operation_store::ControlOperationState::Approved => {
-                Err(MlsClientError::new(
-                    "approved MLS control operations cannot be rejected",
-                ))
-            }
+            control_operation_store::ControlOperationState::Approved => Err(MlsClientError::new(
+                "approved MLS control operations cannot be rejected",
+            )),
             control_operation_store::ControlOperationState::PendingReview => {
                 if record.kind != control_operation_store::ControlOperationKind::Proposal {
                     return Err(MlsClientError::new(
@@ -2677,14 +2675,8 @@ mod tests {
 
     #[test]
     fn inbound_control_proposal_and_commit_survive_restart_and_require_approval() {
-        let (
-            _alice_directory,
-            bob_directory,
-            mut alice,
-            mut bob,
-            alice_pin,
-            _bob_pin,
-        ) = create_persistent_two_member_group(b"alice-control-commit", b"bob-control-commit");
+        let (_alice_directory, bob_directory, mut alice, mut bob, alice_pin, _bob_pin) =
+            create_persistent_two_member_group(b"alice-control-commit", b"bob-control-commit");
 
         let bob_leaf_index = alice
             .group
@@ -2722,14 +2714,19 @@ mod tests {
         assert_eq!(proposal_review.source_epoch, 1);
         assert_eq!(proposal_review.proposals.len(), 1);
         assert_eq!(proposal_review.proposals[0].proposal_type, "Remove");
-        assert!(proposal_review.proposals[0].removed_member_leaf_index.is_some());
+        assert!(proposal_review.proposals[0]
+            .removed_member_leaf_index
+            .is_some());
         assert_eq!(
             bob.local_state_generation()
                 .expect("Bob generation after Proposal processing"),
             generation_before_proposal + 1
         );
         assert!(
-            !bob.group.as_ref().expect("Bob group").has_pending_proposals(),
+            !bob.group
+                .as_ref()
+                .expect("Bob group")
+                .has_pending_proposals(),
             "a Proposal awaiting review must not enter OpenMLS's proposal queue"
         );
         assert_eq!(
@@ -2743,7 +2740,8 @@ mod tests {
             "a retry must return the exact persisted review without processing the message again"
         );
         assert!(
-            bob.create_application_message(b"must wait for Proposal review").is_err(),
+            bob.create_application_message(b"must wait for Proposal review")
+                .is_err(),
             "group transitions must be blocked while a control review is pending"
         );
 
@@ -2762,7 +2760,10 @@ mod tests {
         bob.approve_inbound_control_message(proposal_operation_id)
             .expect("approve Remove proposal");
         assert!(
-            bob.group.as_ref().expect("Bob group").has_pending_proposals(),
+            bob.group
+                .as_ref()
+                .expect("Bob group")
+                .has_pending_proposals(),
             "approved Proposal must be stored in OpenMLS's pending proposal queue"
         );
         assert_eq!(
@@ -2841,7 +2842,11 @@ mod tests {
         bob.approve_inbound_control_message(commit_operation_id)
             .expect("approve staged Remove Commit");
         assert_eq!(
-            bob.group.as_ref().expect("Bob's inactive group").epoch().as_u64(),
+            bob.group
+                .as_ref()
+                .expect("Bob's inactive group")
+                .epoch()
+                .as_u64(),
             target_epoch,
             "approval must merge the exact staged Commit into the advertised epoch"
         );
@@ -2851,21 +2856,16 @@ mod tests {
             OperationOutcome::AlreadyCompleted
         );
         assert!(
-            bob.approve_inbound_control_message(commit_operation_id).is_ok(),
+            bob.approve_inbound_control_message(commit_operation_id)
+                .is_ok(),
             "repeating an approved Commit operation must be idempotent"
         );
     }
 
     #[test]
     fn inbound_control_proposal_can_be_rejected_after_restart() {
-        let (
-            _alice_directory,
-            bob_directory,
-            mut alice,
-            mut bob,
-            alice_pin,
-            _bob_pin,
-        ) = create_persistent_two_member_group(b"alice-control-reject", b"bob-control-reject");
+        let (_alice_directory, bob_directory, mut alice, mut bob, alice_pin, _bob_pin) =
+            create_persistent_two_member_group(b"alice-control-reject", b"bob-control-reject");
 
         let bob_leaf_index = alice
             .group
