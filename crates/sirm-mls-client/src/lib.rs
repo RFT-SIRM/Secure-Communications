@@ -896,7 +896,7 @@ impl MlsClient<SqliteMlsProvider> {
             let bundle = self
                 .provider
                 .storage()
-                .key_package::<_, openmls::key_packages::KeyPackageBundle>(key_package_ref)
+                .key_package::<_, openmls::key_packages::KeyPackageBundle>(&key_package_ref)
                 .map_err(MlsClientError::new)?;
             if let Some(bundle) = bundle {
                 if matching_bundle.is_some() {
@@ -1081,7 +1081,7 @@ impl MlsClient<SqliteMlsProvider> {
                     let existing_bytes = Zeroizing::new(
                         serde_json::to_vec(&existing_bundle).map_err(MlsClientError::new)?,
                     );
-                    if existing_bytes.as_slice() != bundle_bytes {
+                    if existing_bytes.as_slice() != bundle_bytes.as_slice() {
                         return Err(MlsClientError::new(
                             "live reusable KeyPackage differs from the staged Welcome recovery copy",
                         ));
