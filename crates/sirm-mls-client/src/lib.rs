@@ -667,6 +667,11 @@ where
                 .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?;
             return operation(group, &self.provider, &self.signature_keys);
         };
+        if group_invitation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "a group invitation is pending; recover or acknowledge it before advancing MLS group state",
+            ));
+        }
 
         let transaction = connection
             .unchecked_transaction()
@@ -1841,6 +1846,11 @@ impl MlsClient<SqliteMlsProvider> {
         let transaction = connection
             .unchecked_transaction()
             .map_err(MlsClientError::new)?;
+        if group_invitation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "a group invitation is pending; recover or acknowledge it before advancing MLS group state",
+            ));
+        }
 
         key_package_store::reject_application_operation_id_reuse(
             connection.as_ref(),
