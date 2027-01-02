@@ -212,6 +212,7 @@ impl SqliteMlsProvider {
         crate::key_package_store::initialize(&connection)?;
         crate::welcome_store::initialize(&connection)?;
         crate::group_invitation_store::initialize(&connection)?;
+        crate::control_operation_store::initialize(&connection)?;
 
         let connection = Rc::new(connection);
         let storage = SqliteStorageProvider::<SqliteJsonCodec, SharedConnection>::new(
