@@ -1232,7 +1232,7 @@ impl MlsClient<SqliteMlsProvider> {
                 "credential-rotation outbox refers to a different active MLS group",
             ));
         }
-        if !record.delivered && record.new_signing_public_key != self.signature_keys.to_public_vec()
+        if !record.delivered && self.signature_keys.to_public_vec() != record.new_signing_public_key
         {
             return Err(MlsClientError::new(
                 "pending credential-rotation outbox new key does not match the active profile signer",
