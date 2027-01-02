@@ -4,7 +4,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use sirm_mls_client::{
     MlsCredentialPin, OperationId, OperationOutcome, PersistentMlsClient, RelayDeliveryId,
 };
