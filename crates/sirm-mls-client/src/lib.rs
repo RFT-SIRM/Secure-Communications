@@ -9,10 +9,12 @@ use std::{fmt, path::Path, rc::Rc};
 use openmls::prelude::{tls_codec::*, *};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
+use openmls_traits::storage::StorageProvider as StorageProviderTrait;
 use openmls_traits::OpenMlsProvider as OpenMlsProviderTrait;
 use rusqlite::Connection;
 
 pub mod anchor;
+mod key_package_store;
 mod operation_store;
 pub mod operations;
 pub mod relay;
@@ -467,14 +469,40 @@ where
             let config = MlsGroupJoinConfig::builder()
                 .use_ratchet_tree_extension(true)
                 .build();
-            // The pinned OpenMLS staging path can consume the one-time
-            // KeyPackage before all Welcome checks finish. Return the staging
-            // result as a value so the SQLite transaction commits that
-            // consumption even when staging itself reports an error.
-            Ok(
+            // Snapshot every KeyPackage reference carried by this Welcome.
+            // OpenMLS may delete the matching private bundle during staging,
+            // before later Welcome or inviter-pin validation completes.
+            let key_package_refs = welcome
+                .secrets()
+                .iter()
+                .map(|secret| secret.new_member().clone())
+                .collect::<Vec<_>>();
+
+            // Keep the staging result nested so one-time KeyPackage consumption
+            // and its durable operation tombstone commit even when a later
+            // Welcome check rejects the staged result.
+            let staged_result =
                 StagedWelcome::new_from_welcome(&self.provider, &config, welcome, None)
-                    .map_err(MlsClientError::new),
-            )
+                    .map_err(MlsClientError::new);
+
+            if let Some(connection) = self.transaction_connection.as_ref() {
+                for key_package_ref in &key_package_refs {
+                    let package_remains = self
+                        .provider
+                        .storage()
+                        .key_package(key_package_ref)
+                        .map_err(MlsClientError::new)?
+                        .is_some();
+                    if !package_remains {
+                        key_package_store::mark_consumed_by_ref(
+                            connection.as_ref(),
+                            key_package_ref.as_slice(),
+                        )?;
+                    }
+                }
+            }
+
+            Ok(staged_result)
         })?;
         let staged = staged?;
 
