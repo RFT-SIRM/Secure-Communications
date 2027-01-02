@@ -1156,7 +1156,7 @@ impl MlsClient<SqliteMlsProvider> {
                 welcome_store::mark_rejected(
                     connection,
                     operation_id,
-                    record.key_package_consumed,
+                    key_package_consumed,
                 )
             })?;
             return Err(MlsClientError::new(
