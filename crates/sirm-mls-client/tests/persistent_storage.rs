@@ -1091,8 +1091,8 @@ fn idempotent_welcome_rejection_consumes_key_package_and_persists_rejected_tombs
 fn idempotent_group_invitation_persists_exact_pair_until_delivery_acknowledgement() {
     let alice_directory = TestDirectory::new();
     let bob_directory = TestDirectory::new();
-    let mut alice = open_profile(&alice_directory, b"alice-group-invitation")
-        .expect("create Alice profile");
+    let mut alice =
+        open_profile(&alice_directory, b"alice-group-invitation").expect("create Alice profile");
     let mut bob =
         open_profile(&bob_directory, b"bob-group-invitation").expect("create Bob profile");
 
@@ -1112,25 +1112,20 @@ fn idempotent_group_invitation_persists_exact_pair_until_delivery_acknowledgemen
         .local_state_generation()
         .expect("Alice generation before group creation");
     let invitation = match alice
-        .create_group_and_invite_idempotent(
-            invitation_operation_id,
-            &key_package,
-            &bob_pin,
-        )
+        .create_group_and_invite_idempotent(invitation_operation_id, &key_package, &bob_pin)
         .expect("create idempotent group invitation")
     {
         OperationOutcome::Pending(invitation) => invitation,
         other => panic!("new group invitation must be pending, got {other:?}"),
     };
-    assert_eq!(
-        alice.member_count().expect("Alice group membership"),
-        2
-    );
+    assert_eq!(alice.member_count().expect("Alice group membership"), 2);
     let generation_after_creation = alice
         .local_state_generation()
         .expect("Alice generation after group creation");
     assert!(
-        alice.create_application_message(b"must wait for invitation delivery").is_err(),
+        alice
+            .create_application_message(b"must wait for invitation delivery")
+            .is_err(),
         "legacy group-state transitions must wait for the pending invitation"
     );
     assert!(
@@ -1152,11 +1147,7 @@ fn idempotent_group_invitation_persists_exact_pair_until_delivery_acknowledgemen
 
     assert_eq!(
         alice
-            .create_group_and_invite_idempotent(
-                invitation_operation_id,
-                &key_package,
-                &bob_pin,
-            )
+            .create_group_and_invite_idempotent(invitation_operation_id, &key_package, &bob_pin,)
             .expect("retry group invitation"),
         OperationOutcome::Pending(invitation.clone()),
         "same operation ID and request must return the exact committed Commit/Welcome pair"
@@ -1169,16 +1160,11 @@ fn idempotent_group_invitation_persists_exact_pair_until_delivery_acknowledgemen
         "an invitation retry must not create another group or advance generation"
     );
 
-    let wrong_pin =
-        MlsCredentialPin::new(b"wrong-peer-label", bob_pin.signature_public_key())
-            .expect("construct mismatched peer pin");
+    let wrong_pin = MlsCredentialPin::new(b"wrong-peer-label", bob_pin.signature_public_key())
+        .expect("construct mismatched peer pin");
     assert!(
         alice
-            .create_group_and_invite_idempotent(
-                invitation_operation_id,
-                &key_package,
-                &wrong_pin,
-            )
+            .create_group_and_invite_idempotent(invitation_operation_id, &key_package, &wrong_pin,)
             .is_err(),
         "the same operation ID cannot be rebound to a different peer pin"
     );
@@ -1197,7 +1183,9 @@ fn idempotent_group_invitation_persists_exact_pair_until_delivery_acknowledgemen
         "the same operation ID cannot be rebound to different KeyPackage bytes"
     );
     assert!(
-        alice.create_group_and_invite(&key_package, &bob_pin).is_err(),
+        alice
+            .create_group_and_invite(&key_package, &bob_pin)
+            .is_err(),
         "legacy group creation must not bypass a pending durable invitation"
     );
 
@@ -1246,11 +1234,7 @@ fn idempotent_group_invitation_persists_exact_pair_until_delivery_acknowledgemen
     );
     assert_eq!(
         alice
-            .create_group_and_invite_idempotent(
-                invitation_operation_id,
-                &key_package,
-                &bob_pin,
-            )
+            .create_group_and_invite_idempotent(invitation_operation_id, &key_package, &bob_pin,)
             .expect("retry completed invitation"),
         OperationOutcome::AlreadyCompleted
     );
@@ -1286,7 +1270,9 @@ fn idempotent_group_invitation_persists_exact_pair_until_delivery_acknowledgemen
         b"application traffic after invitation delivery"
     );
     assert_eq!(
-        alice.local_state_generation().expect("Alice generation after application message"),
+        alice
+            .local_state_generation()
+            .expect("Alice generation after application message"),
         generation_after_creation + 1
     );
 
