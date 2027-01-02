@@ -479,10 +479,28 @@ pub(crate) fn insert_peer_credential_acknowledgement(
 pub(crate) fn has_pending_peer_credential_acknowledgement(
     connection: &Connection,
 ) -> Result<bool> {
+    // The obligation remains pending until the exact acknowledgement ciphertext
+    // has an accepted relay receipt in the application-message outbox. Merely
+    // creating and persisting the ciphertext is not enough to unlock MLS state.
     connection
         .query_row(
-            "SELECT 1 FROM sirm_mls_peer_credential_acknowledgements
-             WHERE acknowledgement_created = 0 LIMIT 1",
+            "SELECT 1
+             FROM sirm_mls_peer_credential_acknowledgements AS acknowledgement
+             LEFT JOIN sirm_mls_operations AS operation
+               ON operation.operation_id = acknowledgement.acknowledgement_operation_id
+             WHERE acknowledgement.acknowledgement_created = 0
+                OR (
+                    acknowledgement.acknowledgement_created = 1
+                    AND (
+                        operation.operation_id IS NULL
+                        OR operation.operation_kind != 2
+                        OR operation.completed != 1
+                        OR operation.relay_receipt_sequence IS NULL
+                        OR acknowledgement.acknowledgement_request_commitment IS NULL
+                        OR operation.request_commitment != acknowledgement.acknowledgement_request_commitment
+                    )
+                )
+             LIMIT 1",
             [],
             |_| Ok(()),
         )
@@ -632,27 +650,78 @@ fn decode_peer_credential_acknowledgement(
 pub(crate) fn is_only_pending_peer_credential_acknowledgement(
     connection: &Connection,
     control_operation_id: OperationId,
+    acknowledgement_operation_id: OperationId,
+    request_commitment: [u8; 32],
 ) -> Result<bool> {
     if has_pending(connection)? {
         return Ok(false);
     }
-    let pending = connection
+    let raw = connection
         .query_row(
-            "SELECT control_operation_id
+            "SELECT acknowledgement_created, acknowledgement_operation_id,
+                    acknowledgement_request_commitment
              FROM sirm_mls_peer_credential_acknowledgements
-             WHERE acknowledgement_created = 0",
-            [],
-            |row| row.get::<_, Vec<u8>>(0),
+             WHERE control_operation_id = ?1",
+            params![control_operation_id.as_bytes().as_slice()],
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, Option<Vec<u8>>>(1)?,
+                    row.get::<_, Option<Vec<u8>>>(2)?,
+                ))
+            },
         )
         .optional()
         .map_err(MlsClientError::new)?;
-    let Some(pending) = pending else {
+    let Some((created, stored_operation_id, stored_commitment)) = raw else {
         return Ok(false);
     };
-    let pending: [u8; 16] = pending
-        .try_into()
-        .map_err(|_| MlsClientError::new("peer acknowledgement control operation ID is malformed"))?;
-    Ok(pending == *control_operation_id.as_bytes())
+    match created {
+        0 => Ok(stored_operation_id.is_none() && stored_commitment.is_none()),
+        1 => {
+            let Some(stored_operation_id) = stored_operation_id else {
+                return Err(MlsClientError::new(
+                    "created peer acknowledgement has no operation ID",
+                ));
+            };
+            let Some(stored_commitment) = stored_commitment else {
+                return Err(MlsClientError::new(
+                    "created peer acknowledgement has no request commitment",
+                ));
+            };
+            let stored_operation_id: [u8; 16] = stored_operation_id
+                .try_into()
+                .map_err(|_| MlsClientError::new("peer acknowledgement operation ID is malformed"))?;
+            let stored_commitment: [u8; 32] = stored_commitment
+                .try_into()
+                .map_err(|_| MlsClientError::new("peer acknowledgement request commitment is malformed"))?;
+            if stored_operation_id != *acknowledgement_operation_id.as_bytes()
+                || stored_commitment != request_commitment
+            {
+                return Ok(false);
+            }
+            connection
+                .query_row(
+                    "SELECT 1 FROM sirm_mls_operations
+                     WHERE operation_id = ?1
+                       AND operation_kind = 2
+                       AND request_commitment = ?2
+                       AND completed = 0
+                       AND result IS NOT NULL",
+                    params![
+                        acknowledgement_operation_id.as_bytes().as_slice(),
+                        request_commitment.as_slice(),
+                    ],
+                    |_| Ok(()),
+                )
+                .optional()
+                .map(|value| value.is_some())
+                .map_err(MlsClientError::new)
+        }
+        _ => Err(MlsClientError::new(
+            "peer acknowledgement created flag is malformed",
+        )),
+    }
 }
 
 /// Atomically bind the acknowledgement outbox result to its own operation ID.
