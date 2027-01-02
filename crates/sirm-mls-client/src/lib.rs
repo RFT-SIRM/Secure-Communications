@@ -930,13 +930,15 @@ impl MlsClient<SqliteMlsProvider> {
         let generation = self.provider.state_generation()?;
         welcome_store::insert_prepared(
             connection.as_ref(),
-            operation_id,
-            request_commitment,
-            key_package_ref.as_slice(),
-            welcome_bytes,
-            expected_inviter,
-            serialized_bundle.as_slice(),
-            generation,
+            welcome_store::PreparedWelcomeOperation {
+                operation_id,
+                request_commitment,
+                key_package_ref: key_package_ref.as_slice(),
+                welcome_bytes,
+                inviter: expected_inviter,
+                key_package_bundle: serialized_bundle.as_slice(),
+                generation,
+            },
         )?;
         transaction.commit().map_err(MlsClientError::new)?;
         Ok(welcome_store::WelcomeOperationState::Prepared)
