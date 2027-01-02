@@ -20,6 +20,7 @@ pub(crate) struct StoredCredentialRotation {
     pub(crate) commit: Option<Vec<u8>>,
     pub(crate) generation: u64,
     pub(crate) delivered: bool,
+    pub(crate) relay_receipt_sequence: Option<u64>,
 }
 
 pub(crate) struct PendingCredentialRotation<'a> {
@@ -53,10 +54,14 @@ pub(crate) fn initialize(connection: &Connection) -> Result<()> {
                     CHECK(length(generation) = 8),
                 delivered INTEGER NOT NULL DEFAULT 0
                     CHECK(delivered IN (0, 1)),
+                relay_receipt_sequence BLOB,
                 CHECK(old_signing_public_key != new_signing_public_key),
                 CHECK(
-                    (delivered = 0 AND commit_message IS NOT NULL) OR
-                    (delivered = 1 AND commit_message IS NULL)
+                    (delivered = 0 AND commit_message IS NOT NULL
+                        AND relay_receipt_sequence IS NULL) OR
+                    (delivered = 1 AND commit_message IS NULL
+                        AND relay_receipt_sequence IS NOT NULL
+                        AND length(relay_receipt_sequence) = 8)
                 )
             );
 
@@ -138,7 +143,8 @@ pub(crate) fn get(
         .query_row(
             &format!(
                 "SELECT request_commitment, group_id, old_signing_public_key,
-                        new_signing_public_key, commit_message, generation, delivered
+                        new_signing_public_key, commit_message, generation, delivered,
+                        relay_receipt_sequence
                  FROM {TABLE} WHERE operation_id = ?1"
             ),
             params![operation_id.as_bytes().as_slice()],
@@ -151,13 +157,23 @@ pub(crate) fn get(
                     row.get::<_, Option<Vec<u8>>>(4)?,
                     row.get::<_, Vec<u8>>(5)?,
                     row.get::<_, i64>(6)?,
+                    row.get::<_, Option<Vec<u8>>>(7)?,
                 ))
             },
         )
         .optional()
         .map_err(MlsClientError::new)?;
 
-    let Some((commitment, group_id, old_public, new_public, commit, generation, delivered)) = raw
+    let Some((
+        commitment,
+        group_id,
+        old_public,
+        new_public,
+        commit,
+        generation,
+        delivered,
+        relay_receipt_sequence,
+    )) = raw
     else {
         return Ok(None);
     };
@@ -193,9 +209,23 @@ pub(crate) fn get(
             ));
         }
     };
-    if delivered == commit.is_some() {
+    let relay_receipt_sequence = relay_receipt_sequence
+        .map(|bytes| {
+            let bytes: [u8; 8] = bytes.try_into().map_err(|_| {
+                MlsClientError::new("credential-rotation relay receipt sequence is malformed")
+            })?;
+            let sequence = u64::from_be_bytes(bytes);
+            if sequence == 0 {
+                return Err(MlsClientError::new(
+                    "credential-rotation relay receipt sequence must be positive",
+                ));
+            }
+            Ok(sequence)
+        })
+        .transpose()?;
+    if delivered == commit.is_some() || delivered != relay_receipt_sequence.is_some() {
         return Err(MlsClientError::new(
-            "credential-rotation commit and delivery state are inconsistent",
+            "credential-rotation commit and delivery receipt state are inconsistent",
         ));
     }
     if let Some(bytes) = commit.as_deref() {
@@ -210,6 +240,7 @@ pub(crate) fn get(
         commit,
         generation: u64::from_be_bytes(generation),
         delivered,
+        relay_receipt_sequence,
     }))
 }
 
@@ -261,22 +292,38 @@ pub(crate) fn insert(
     Ok(())
 }
 
-pub(crate) fn mark_delivered(connection: &Connection, operation_id: OperationId) -> Result<()> {
+pub(crate) fn mark_delivered(
+    connection: &Connection,
+    operation_id: OperationId,
+    relay_sequence: u64,
+) -> Result<()> {
+    if relay_sequence == 0 {
+        return Err(MlsClientError::new(
+            "credential-rotation relay receipt sequence must be positive",
+        ));
+    }
+    let sequence = relay_sequence.to_be_bytes();
     let changed = connection
         .execute(
             &format!(
                 "UPDATE {TABLE}
-                 SET delivered = 1, commit_message = NULL
+                 SET delivered = 1, commit_message = NULL,
+                     relay_receipt_sequence = ?2
                  WHERE operation_id = ?1 AND delivered = 0"
             ),
-            params![operation_id.as_bytes().as_slice()],
+            params![operation_id.as_bytes().as_slice(), sequence.as_slice()],
         )
         .map_err(MlsClientError::new)?;
     if changed == 1 {
         return Ok(());
     }
     match get(connection, operation_id)? {
-        Some(record) if record.delivered => Ok(()),
+        Some(record) if record.delivered && record.relay_receipt_sequence == Some(relay_sequence) => {
+            Ok(())
+        }
+        Some(record) if record.delivered => Err(MlsClientError::new(
+            "credential rotation already has a different relay delivery receipt",
+        )),
         Some(_) => Err(MlsClientError::new(
             "credential rotation could not be marked as delivered",
         )),
