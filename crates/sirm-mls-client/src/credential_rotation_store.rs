@@ -241,7 +241,8 @@ pub(crate) fn get(
             })
         })
         .transpose()?;
-    if peer_acknowledged != acknowledgement_hash.is_some() || peer_acknowledged == commit.is_some() {
+    if peer_acknowledged != acknowledgement_hash.is_some() || peer_acknowledged == commit.is_some()
+    {
         return Err(MlsClientError::new(
             "credential-rotation Commit and peer acknowledgement state are inconsistent",
         ));
