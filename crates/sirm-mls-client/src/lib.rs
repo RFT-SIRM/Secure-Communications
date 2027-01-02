@@ -3212,7 +3212,7 @@ fn encode_signing_credential_rotation_ack(
     new_signing_public_key: &[u8],
 ) -> Result<Vec<u8>> {
     const DOMAIN: &[u8] =
-        b"RFT-SIRM/Secure-Communications/MLS-signing-credential-rotation-ack/v1\\0";
+        b"RFT-SIRM/Secure-Communications/MLS-signing-credential-rotation-ack/v1\0";
     if group_id.is_empty() || group_id.len() > 256 {
         return Err(MlsClientError::new(
             "credential-rotation acknowledgement group ID must contain 1..=256 bytes",
@@ -3497,6 +3497,15 @@ mod tests {
             other => panic!("self-update Commit must enter pending review, got {other:?}"),
         };
         assert_eq!(review.kind, MlsControlMessageKind::Commit);
+        assert!(
+            bob.create_signing_credential_rotation_ack_idempotent(
+                rotation_id,
+                acknowledgement_operation_id,
+                &rotation.credential_pin,
+            )
+            .is_err(),
+            "a peer must not acknowledge the rotation before approving the self-update Commit"
+        );
         bob.approve_inbound_control_message(commit_review_id)
             .expect("approve Alice signing-key update Commit");
 
