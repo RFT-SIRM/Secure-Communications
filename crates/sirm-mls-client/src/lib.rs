@@ -958,10 +958,12 @@ impl MlsClient<SqliteMlsProvider> {
             ));
         }
         let own_leaf_index = group.own_leaf_index();
-        let mut peers = group.members().filter(|member| member.index != own_leaf_index);
-        let peer = peers.next().ok_or_else(|| {
-            MlsClientError::new("two-member MLS group has no remote peer")
-        })?;
+        let mut peers = group
+            .members()
+            .filter(|member| member.index != own_leaf_index);
+        let peer = peers
+            .next()
+            .ok_or_else(|| MlsClientError::new("two-member MLS group has no remote peer"))?;
         if peers.next().is_some() {
             return Err(MlsClientError::new(
                 "signing-credential rotation currently supports exactly one remote peer",
@@ -999,9 +1001,7 @@ impl MlsClient<SqliteMlsProvider> {
             let outcome = if record.peer_acknowledged {
                 OperationOutcome::AlreadyCompleted
             } else {
-                OperationOutcome::Pending(
-                    self.credential_rotation_artifact(operation_id, &record)?,
-                )
+                OperationOutcome::Pending(self.credential_rotation_artifact(operation_id, &record)?)
             };
             transaction.commit().map_err(MlsClientError::new)?;
             return Ok(outcome);
@@ -1291,15 +1291,16 @@ impl MlsClient<SqliteMlsProvider> {
     ) -> Result<()> {
         validate_wire_size(message_bytes)?;
         let acknowledgement_hash: [u8; 32] = Sha256::digest(message_bytes).into();
-        let connection = self
-            .transaction_connection
-            .clone()
-            .ok_or_else(|| MlsClientError::new("persistent credential-rotation journal is unavailable"))?;
+        let connection = self.transaction_connection.clone().ok_or_else(|| {
+            MlsClientError::new("persistent credential-rotation journal is unavailable")
+        })?;
         let transaction = connection
             .unchecked_transaction()
             .map_err(MlsClientError::new)?;
         let record = credential_rotation_store::get(connection.as_ref(), operation_id)?
-            .ok_or_else(|| MlsClientError::new("signing-credential rotation is not in the outbox"))?;
+            .ok_or_else(|| {
+                MlsClientError::new("signing-credential rotation is not in the outbox")
+            })?;
 
         if record.peer_acknowledged {
             return if record.acknowledgement_hash == Some(acknowledgement_hash) {
@@ -3232,8 +3233,9 @@ fn encode_signing_credential_rotation_ack(
             "credential-rotation acknowledgement signing key must contain exactly 32 bytes",
         ));
     }
-    let group_id_len = u16::try_from(group_id.len())
-        .map_err(|_| MlsClientError::new("credential-rotation acknowledgement group ID is too long"))?;
+    let group_id_len = u16::try_from(group_id.len()).map_err(|_| {
+        MlsClientError::new("credential-rotation acknowledgement group ID is too long")
+    })?;
     let mut payload = Vec::with_capacity(DOMAIN.len() + 16 + 2 + group_id.len() + 32);
     payload.extend_from_slice(DOMAIN);
     payload.extend_from_slice(operation_id.as_bytes());
@@ -3678,9 +3680,7 @@ mod tests {
         assert_eq!(
             bob.process_relay_delivery_idempotent(delivery, &ciphertext)
                 .expect("process application message after accepting new credential"),
-            OperationOutcome::Pending(
-                b"message signed under the rotated MLS credential".to_vec()
-            )
+            OperationOutcome::Pending(b"message signed under the rotated MLS credential".to_vec())
         );
     }
 
