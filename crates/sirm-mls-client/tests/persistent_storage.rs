@@ -846,6 +846,84 @@ fn idempotent_key_package_is_recovered_and_tombstoned_when_welcome_consumes_it()
 }
 
 #[test]
+fn existing_profile_initializes_key_package_registry_without_rebuilding_ledger() {
+    let directory = TestDirectory::new();
+    let identity = b"legacy-key-package-registry-profile";
+    let generation = {
+        let client = open_profile(&directory, identity).expect("create profile");
+        client.local_state_generation().expect("initial profile generation")
+    };
+
+    // Model a profile written by the previous runtime version: its application
+    // operation ledger exists, but it has no KeyPackage operation table/triggers.
+    {
+        let canonical_directory =
+            fs::canonicalize(directory.path()).expect("canonicalize profile directory");
+        let database = canonical_directory.join("mls-state.sqlite3");
+        let connection = Connection::open_with_flags(
+            database,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .expect("open existing SQLCipher profile");
+        let key_hex = TEST_STORAGE_KEY
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        connection
+            .execute_batch(&format!("PRAGMA key = \"x'{key_hex}'\";"))
+            .expect("key existing SQLCipher profile");
+        connection
+            .execute_batch(
+                "DROP TRIGGER IF EXISTS sirm_mls_key_package_operation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_application_operation_id_unique;
+                 DROP TABLE IF EXISTS sirm_mls_key_package_operations;",
+            )
+            .expect("remove only the newly introduced KeyPackage registry");
+    }
+
+    // Opening the old profile recreates the new table and cross-kind guards;
+    // the original operation ledger and committed generation remain intact.
+    let reopened = open_profile(&directory, identity).expect("reopen and migrate old profile");
+    assert_eq!(
+        reopened.local_state_generation().expect("profile generation after migration"),
+        generation
+    );
+    drop(reopened);
+
+    let canonical_directory =
+        fs::canonicalize(directory.path()).expect("canonicalize migrated profile directory");
+    let connection = Connection::open_with_flags(
+        canonical_directory.join("mls-state.sqlite3"),
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .expect("open migrated SQLCipher profile for schema assertions");
+    let key_hex = TEST_STORAGE_KEY
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    connection
+        .execute_batch(&format!("PRAGMA key = \"x'{key_hex}'\";"))
+        .expect("key migrated SQLCipher profile");
+    for name in [
+        "sirm_mls_operations",
+        "sirm_mls_key_package_operations",
+        "sirm_mls_key_package_operation_id_unique",
+        "sirm_mls_application_operation_id_unique",
+    ] {
+        let exists = connection
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE name = ?1",
+                [name],
+                |_| Ok(()),
+            )
+            .optional()
+            .expect("query migrated schema")
+            .is_some();
+        assert!(exists, "migrated profile is missing {name}");
+    }
+}
+
+#[test]
 fn relay_delivery_operation_id_is_domain_separated_and_canonical() {
     let first = RelayDeliveryId::from_mailbox_id("00112233445566778899aabbccddeeff", 5)
         .expect("construct delivery from canonical mailbox ID");
