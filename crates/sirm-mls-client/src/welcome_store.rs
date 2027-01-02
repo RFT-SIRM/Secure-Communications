@@ -227,11 +227,17 @@ pub(crate) fn get(
         })
         .transpose()?;
 
+    let sensitive_fields_absent = welcome_bytes.is_none()
+        && inviter_identity.is_none()
+        && inviter_signature_public_key.is_none()
+        && key_package_bundle.is_none();
     let sensitive_fields_present = welcome_bytes.is_some()
         && inviter_identity.is_some()
         && inviter_signature_public_key.is_some()
         && key_package_bundle.is_some();
-    if state.is_terminal() == sensitive_fields_present {
+    if (state.is_terminal() && !sensitive_fields_absent)
+        || (!state.is_terminal() && !sensitive_fields_present)
+    {
         return Err(MlsClientError::new(
             "Welcome operation journal state and recovery material are inconsistent",
         ));
