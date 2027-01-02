@@ -3241,9 +3241,32 @@ impl MlsClient<SqliteMlsProvider> {
                 "a group invitation is pending; recover or acknowledge it before advancing MLS group state",
             ));
         }
-        if has_pending_control_activity(connection.as_ref())? {
+        if control_operation_store::has_pending(connection.as_ref())? {
             return Err(MlsClientError::new(
                 "an MLS control message is awaiting review; approve or reject it before advancing group state",
+            ));
+        }
+        if peer_credential_ack_store::has_pending(connection.as_ref())? {
+            let allowed = peer_credential_acknowledgement
+                .map(|control_id| {
+                    control_operation_store::is_only_pending_peer_credential_acknowledgement(
+                        connection.as_ref(),
+                        control_id,
+                    )
+                })
+                .transpose()?
+                .unwrap_or(false);
+            if !allowed
+                || kind != OperationKind::OutboundApplicationMessage
+                || delivery.is_some()
+            {
+                return Err(MlsClientError::new(
+                    "a peer signing-key update is awaiting its acknowledgement; queue that exact acknowledgement before advancing MLS state",
+                ));
+            }
+        } else if peer_credential_acknowledgement.is_some() {
+            return Err(MlsClientError::new(
+                "peer credential acknowledgement obligation is no longer pending",
             ));
         }
 
@@ -3294,6 +3317,14 @@ impl MlsClient<SqliteMlsProvider> {
                     MlsClientError::new("pending MLS operation has no recoverable result")
                 })?)
             };
+            if let Some(control_operation_id) = peer_credential_acknowledgement {
+                control_operation_store::mark_peer_credential_acknowledgement_created(
+                    connection.as_ref(),
+                    control_operation_id,
+                    operation_id,
+                    request_commitment,
+                )?;
+            }
             transaction.commit().map_err(MlsClientError::new)?;
             return Ok(outcome);
         }
@@ -3314,6 +3345,14 @@ impl MlsClient<SqliteMlsProvider> {
                     generation,
                     delivery,
                 )?;
+                if let Some(control_operation_id) = peer_credential_acknowledgement {
+                    control_operation_store::mark_peer_credential_acknowledgement_created(
+                        connection.as_ref(),
+                        control_operation_id,
+                        operation_id,
+                        request_commitment,
+                    )?;
+                }
                 Ok(result)
             });
 
