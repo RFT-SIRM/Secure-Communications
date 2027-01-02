@@ -22,6 +22,16 @@ pub(crate) struct StoredCredentialRotation {
     pub(crate) delivered: bool,
 }
 
+pub(crate) struct PendingCredentialRotation<'a> {
+    pub(crate) operation_id: OperationId,
+    pub(crate) request_commitment: [u8; 32],
+    pub(crate) group_id: &'a [u8],
+    pub(crate) old_signing_public_key: &'a [u8],
+    pub(crate) new_signing_public_key: &'a [u8],
+    pub(crate) commit: &'a [u8],
+    pub(crate) generation: u64,
+}
+
 /// Create the signing-credential outbox and enforce profile-wide operation-ID
 /// uniqueness against every operation registry already present in the profile.
 pub(crate) fn initialize(connection: &Connection) -> Result<()> {
@@ -205,30 +215,26 @@ pub(crate) fn get(
 
 pub(crate) fn insert(
     connection: &Connection,
-    operation_id: OperationId,
-    request_commitment: [u8; 32],
-    group_id: &[u8],
-    old_signing_public_key: &[u8],
-    new_signing_public_key: &[u8],
-    commit: &[u8],
-    generation: u64,
+    operation: PendingCredentialRotation<'_>,
 ) -> Result<()> {
-    if group_id.is_empty() || group_id.len() > 256 {
+    if operation.group_id.is_empty() || operation.group_id.len() > 256 {
         return Err(MlsClientError::new(
             "credential-rotation group ID must contain 1..=256 bytes",
         ));
     }
-    if old_signing_public_key.len() != 32 || new_signing_public_key.len() != 32 {
+    if operation.old_signing_public_key.len() != 32
+        || operation.new_signing_public_key.len() != 32
+    {
         return Err(MlsClientError::new(
             "credential-rotation signing public keys must contain exactly 32 bytes",
         ));
     }
-    if old_signing_public_key == new_signing_public_key {
+    if operation.old_signing_public_key == operation.new_signing_public_key {
         return Err(MlsClientError::new(
             "credential rotation must produce a different signing key",
         ));
     }
-    crate::validate_wire_size(commit)?;
+    crate::validate_wire_size(operation.commit)?;
     connection
         .execute(
             &format!(
@@ -239,13 +245,13 @@ pub(crate) fn insert(
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)"
             ),
             params![
-                operation_id.as_bytes().as_slice(),
-                request_commitment.as_slice(),
-                group_id,
-                old_signing_public_key,
-                new_signing_public_key,
-                commit,
-                generation.to_be_bytes().as_slice(),
+                operation.operation_id.as_bytes().as_slice(),
+                operation.request_commitment.as_slice(),
+                operation.group_id,
+                operation.old_signing_public_key,
+                operation.new_signing_public_key,
+                operation.commit,
+                operation.generation.to_be_bytes().as_slice(),
             ],
         )
         .map_err(|error| {
