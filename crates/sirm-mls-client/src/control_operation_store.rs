@@ -9,10 +9,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
-use crate::{
-    operations::OperationId,
-    MlsClientError, MlsCredentialPin, Result,
-};
+use crate::{operations::OperationId, MlsClientError, MlsCredentialPin, Result};
 
 const TABLE: &str = "sirm_mls_control_operations";
 const MAX_SERIALIZED_CONTROL_BYTES: usize = 1024 * 1024;
@@ -224,7 +221,9 @@ pub(crate) fn get(
         .try_into()
         .map_err(|_| MlsClientError::new("control-operation request commitment is malformed"))?;
     if group_id.is_empty() || group_id.len() > 256 {
-        return Err(MlsClientError::new("control-operation group ID is malformed"));
+        return Err(MlsClientError::new(
+            "control-operation group ID is malformed",
+        ));
     }
     let generation: [u8; 8] = generation
         .try_into()
@@ -244,8 +243,12 @@ pub(crate) fn get(
             "control-operation journal state and recovery payload are inconsistent",
         ));
     }
-    if payload.as_ref().is_some_and(|bytes| bytes.len() > MAX_SERIALIZED_CONTROL_BYTES)
-        || review.as_ref().is_some_and(|bytes| bytes.len() > MAX_SERIALIZED_REVIEW_BYTES)
+    if payload
+        .as_ref()
+        .is_some_and(|bytes| bytes.len() > MAX_SERIALIZED_CONTROL_BYTES)
+        || review
+            .as_ref()
+            .is_some_and(|bytes| bytes.len() > MAX_SERIALIZED_REVIEW_BYTES)
     {
         return Err(MlsClientError::new(
             "control-operation journal payload exceeds its size limit",
