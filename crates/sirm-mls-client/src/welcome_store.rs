@@ -319,7 +319,7 @@ pub(crate) fn mark_staged(
             ),
             params![
                 operation_id.as_bytes().as_slice(),
-                i64::from(key_package_consumed),
+                if key_package_consumed { 1_i64 } else { 0_i64 },
                 generation.to_be_bytes().as_slice(),
             ],
         )
