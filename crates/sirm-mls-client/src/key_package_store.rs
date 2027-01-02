@@ -18,7 +18,6 @@ const TABLE: &str = "sirm_mls_key_package_operations";
 #[derive(Debug, Clone)]
 pub(crate) struct StoredKeyPackageOperation {
     pub(crate) request_commitment: [u8; 32],
-    pub(crate) key_package_ref: Vec<u8>,
     pub(crate) result: Option<Vec<u8>>,
     pub(crate) generation: u64,
     pub(crate) consumed: bool,
@@ -89,35 +88,29 @@ pub(crate) fn get(
     let raw = connection
         .query_row(
             &format!(
-                "SELECT request_commitment, key_package_ref, result, generation, consumed
+                "SELECT request_commitment, result, generation, consumed
                  FROM {TABLE} WHERE operation_id = ?1"
             ),
             params![operation_id.as_bytes().as_slice()],
             |row| {
                 Ok((
                     row.get::<_, Vec<u8>>(0)?,
-                    row.get::<_, Vec<u8>>(1)?,
-                    row.get::<_, Option<Vec<u8>>>(2)?,
-                    row.get::<_, Vec<u8>>(3)?,
-                    row.get::<_, i64>(4)?,
+                    row.get::<_, Option<Vec<u8>>>(1)?,
+                    row.get::<_, Vec<u8>>(2)?,
+                    row.get::<_, i64>(3)?,
                 ))
             },
         )
         .optional()
         .map_err(MlsClientError::new)?;
 
-    let Some((commitment, key_package_ref, result, generation, consumed)) = raw else {
+    let Some((commitment, result, generation, consumed)) = raw else {
         return Ok(None);
     };
 
     let request_commitment: [u8; 32] = commitment
         .try_into()
         .map_err(|_| MlsClientError::new("KeyPackage operation request commitment is malformed"))?;
-    if key_package_ref.len() != 32 {
-        return Err(MlsClientError::new(
-            "KeyPackage operation reference is malformed",
-        ));
-    }
     let generation: [u8; 8] = generation
         .try_into()
         .map_err(|_| MlsClientError::new("KeyPackage operation generation is malformed"))?;
@@ -138,7 +131,6 @@ pub(crate) fn get(
 
     Ok(Some(StoredKeyPackageOperation {
         request_commitment,
-        key_package_ref,
         result,
         generation: u64::from_be_bytes(generation),
         consumed,
