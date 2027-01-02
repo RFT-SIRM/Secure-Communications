@@ -15,6 +15,7 @@ inductive OperationKind where
   | keyPackageCreationOrConsumption
   | welcomeAcceptance
   | groupInvitationCreation
+  | inboundControlMessageReview
   | commitOrProposalApplication
   | credentialOrProfileKeyChange
   deriving DecidableEq, Repr
@@ -52,6 +53,11 @@ def ApplicationAcknowledgementRequired : OperationKind → Prop
 def OutboundDeliveryReceiptRequired : OperationKind → Prop
   | .outboundApplicationMessage => True
   | .groupInvitationCreation => True
+  | _ => False
+
+/-- An incoming Proposal or Commit remains pending until explicit application review. -/
+def ControlReviewDecisionRequired : OperationKind → Prop
+  | .inboundControlMessageReview => True
   | _ => False
 
 /--
@@ -113,6 +119,8 @@ structure ProfileState where
   applicationAcknowledged : Bool
   relayAcknowledged : Bool
   relayDeliveryAcknowledged : Bool
+  controlReviewPending : Bool
+  controlReviewDecided : Bool
   completedLedgerDurable : Bool
   completedOperations : List CompletedOperation
   deriving DecidableEq, Repr
@@ -136,6 +144,8 @@ def initialState (profileCommitment : Nat) : ProfileState :=
     applicationAcknowledged := false
     relayAcknowledged := false
     relayDeliveryAcknowledged := false
+    controlReviewPending := false
+    controlReviewDecided := false
     completedLedgerDurable := true
     completedOperations := [] }
 
@@ -153,6 +163,8 @@ def ProfileUsable (state : ProfileState) : Prop :=
   state.applicationAcknowledged = false ∧
   state.relayAcknowledged = false ∧
   state.relayDeliveryAcknowledged = false ∧
+  state.controlReviewPending = false ∧
+  state.controlReviewDecided = false ∧
   state.completedLedgerDurable = true ∧
   CompletedOperationIdsUnique state
 
@@ -270,7 +282,9 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
                 resultCommitment := resultCommitment }
             stagedDatabaseDurable := true
             journalDurable := true
-            resultDurable := true }
+            resultDurable := true
+            controlReviewPending := decide (kind = .inboundControlMessageReview)
+            controlReviewDecided := false }
 
   /--
   The external monotonic provider advances only after the staged state,
@@ -432,6 +446,32 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       : TransitionStep state
           { state with relayDeliveryAcknowledged := true }
 
+  /--
+  An authenticated Proposal or staged Commit is persisted before returning its
+  review summary. The consuming application must explicitly approve or reject
+  the item before the profile can return to Ready. A Commit cannot be rejected
+  by the runtime, but it still requires an explicit approval decision.
+  -/
+  | recordControlReviewDecision
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (entry : TransitionJournal)
+      (isPublished : state.phase = .published)
+      (isControlReview : entry.kind = .inboundControlMessageReview)
+      (journalMatches : state.journal = some entry)
+      (profileMatches : entry.profileCommitment = state.profileCommitment)
+      (databaseMatchesTarget : state.databaseGeneration = entry.toGeneration)
+      (anchorMatchesTarget : state.anchorGeneration = entry.toGeneration)
+      (journalIsDurable : state.journalDurable = true)
+      (resultIsDurable : state.resultDurable = true)
+      (resultWasReleased : state.resultReleased = true)
+      (reviewIsPending : state.controlReviewPending = true)
+      (decisionNotYetRecorded : state.controlReviewDecided = false)
+      : TransitionStep state
+          { state with
+            controlReviewPending := false
+            controlReviewDecided := true }
+
   /-- Retire the journal only after the result and any required relay ack complete. -/
   | complete
       (state : ProfileState)
@@ -455,6 +495,9 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (requiredOutboundReceiptCompleted :
         OutboundDeliveryReceiptRequired entry.kind →
           state.relayDeliveryAcknowledged = true)
+      (requiredControlReviewDecisionCompleted :
+        ControlReviewDecisionRequired entry.kind →
+          state.controlReviewDecided = true)
       (completedOperationIdIsFresh :
         entry.operationId ∉ state.completedOperations.map
           (fun operation => operation.operationId))
@@ -469,6 +512,8 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
             applicationAcknowledged := false
             relayAcknowledged := false
             relayDeliveryAcknowledged := false
+            controlReviewPending := false
+            controlReviewDecided := false
             completedLedgerDurable := true
             completedOperations :=
               { operationId := entry.operationId
@@ -500,7 +545,9 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
             journal := none
             stagedDatabaseDurable := false
             journalDurable := false
-            resultDurable := false }
+            resultDurable := false
+            controlReviewPending := false
+            controlReviewDecided := false }
 
   /--
   An increment response/read-back may be lost after the command executed.
@@ -548,7 +595,9 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
             journal := none
             stagedDatabaseDurable := false
             journalDurable := false
-            resultDurable := false }
+            resultDurable := false
+            controlReviewPending := false
+            controlReviewDecided := false }
 
   /--
   If a fresh authenticated read proves that the uncertain increment did occur,
@@ -899,6 +948,14 @@ theorem transition_preserves_unique_completed_operation_ids
     (uniqueBefore : CompletedOperationIdsUnique state) :
     CompletedOperationIdsUnique next := by
   cases step <;> simp_all [CompletedOperationIdsUnique, List.nodup_cons]
+
+theorem control_review_decision_clears_pending_state
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (wasPending : state.controlReviewPending = true)
+    (decisionRecorded : next.controlReviewDecided = true) :
+    next.controlReviewPending = false := by
+  cases step <;> simp_all
 
 theorem inbound_relay_acknowledgement_requires_application_ack
     (state next : ProfileState)
