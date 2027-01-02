@@ -16,6 +16,7 @@ use rusqlite::Connection;
 pub mod anchor;
 mod key_package_store;
 mod operation_store;
+mod welcome_store;
 pub mod operations;
 pub mod relay;
 pub mod storage;
