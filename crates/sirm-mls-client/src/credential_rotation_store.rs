@@ -147,15 +147,14 @@ pub(crate) fn get(
         .optional()
         .map_err(MlsClientError::new)?;
 
-    let Some((commitment, group_id, old_public, new_public, commit, generation, delivered)) =
-        raw
+    let Some((commitment, group_id, old_public, new_public, commit, generation, delivered)) = raw
     else {
         return Ok(None);
     };
 
-    let request_commitment: [u8; 32] = commitment.try_into().map_err(|_| {
-        MlsClientError::new("credential-rotation request commitment is malformed")
-    })?;
+    let request_commitment: [u8; 32] = commitment
+        .try_into()
+        .map_err(|_| MlsClientError::new("credential-rotation request commitment is malformed"))?;
     if group_id.is_empty() || group_id.len() > 256 {
         return Err(MlsClientError::new(
             "credential-rotation group ID is malformed",
