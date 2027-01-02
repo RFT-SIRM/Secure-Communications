@@ -1224,41 +1224,235 @@ impl MlsClient<SqliteMlsProvider> {
         })
     }
 
-    /// Confirm relay acceptance of the exact self-update Commit by recording
-    /// the positive sequence returned from `RelayClient::send_envelope`. The
-    /// old signing private key is removed from the active key store in the same
-    /// transaction as the receipt-bound tombstone. Repeating the same receipt
-    /// is idempotent; a different sequence is a conflict.
-    pub fn mark_signing_credential_rotation_delivered(
-        &self,
+    /// Create an encrypted peer acknowledgement after the remote member has
+    /// processed and explicitly approved the self-update Commit.
+    ///
+    /// The caller supplies a separate operation ID for this outbound
+    /// application message. The acknowledgement plaintext binds the original
+    /// rotation ID, group ID, and new signing public key. It is emitted only
+    /// after the expected pin is installed in the current group epoch.
+    pub fn create_signing_credential_rotation_ack_idempotent(
+        &mut self,
+        rotation_operation_id: OperationId,
+        acknowledgement_operation_id: OperationId,
+        expected_rotated_peer: &MlsCredentialPin,
+    ) -> Result<OperationOutcome<Vec<u8>>> {
+        let group = self
+            .group
+            .as_ref()
+            .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?;
+        if group.members().count() != 2 {
+            return Err(MlsClientError::new(
+                "signing-credential acknowledgement currently requires a two-member MLS group",
+            ));
+        }
+        let own_leaf_index = group.own_leaf_index();
+        let peer = group
+            .members()
+            .find(|member| member.index != own_leaf_index)
+            .ok_or_else(|| MlsClientError::new("MLS group has no remote peer"))?;
+        if peer.credential.serialized_content() != expected_rotated_peer.identity()
+            || peer.signature_key.as_slice() != expected_rotated_peer.signature_public_key()
+        {
+            return Err(MlsClientError::new(
+                "rotated peer pin is not installed in the current MLS group epoch",
+            ));
+        }
+        let group_id = group
+            .group_id()
+            .tls_serialize_detached()
+            .map_err(MlsClientError::new)?;
+        let payload = encode_signing_credential_rotation_ack(
+            rotation_operation_id,
+            &group_id,
+            expected_rotated_peer.signature_public_key(),
+        )?;
+        self.create_application_message_idempotent(acknowledgement_operation_id, &payload)
+    }
+
+    /// Process the peer's encrypted application acknowledgement.
+    ///
+    /// The acknowledgement is accepted only from the pinned peer, in the
+    /// current MLS epoch, and when its plaintext binds this operation, group,
+    /// and new signing key. The ratchet update, peer-acknowledgement tombstone,
+    /// and old-key deletion commit in one SQLCipher transaction. A relay queue
+    /// receipt alone never completes signing-credential rotation.
+    ///
+    /// An exact retry is idempotent; a different message for the same rotation
+    /// ID is a conflict.
+    pub fn process_signing_credential_rotation_ack_idempotent(
+        &mut self,
         operation_id: OperationId,
-        relay_sequence: u64,
+        message_bytes: &[u8],
     ) -> Result<()> {
-        self.with_operation_ledger_transaction(|connection| {
-            let record =
-                credential_rotation_store::get(connection, operation_id)?.ok_or_else(|| {
-                    MlsClientError::new("signing-credential rotation is not in the outbox")
-                })?;
-            self.validate_credential_rotation_record(&record)?;
-            if record.delivered {
-                return if record.relay_receipt_sequence == Some(relay_sequence) {
-                    Ok(())
-                } else {
-                    Err(MlsClientError::new(
-                        "credential rotation already has a different relay delivery receipt",
-                    ))
-                };
+        validate_wire_size(message_bytes)?;
+        let acknowledgement_hash: [u8; 32] = Sha256::digest(message_bytes).into();
+        let connection = self
+            .transaction_connection
+            .clone()
+            .ok_or_else(|| MlsClientError::new("persistent credential-rotation journal is unavailable"))?;
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(MlsClientError::new)?;
+        let record = credential_rotation_store::get(connection.as_ref(), operation_id)?
+            .ok_or_else(|| MlsClientError::new("signing-credential rotation is not in the outbox"))?;
+
+        if record.peer_acknowledged {
+            return if record.acknowledgement_hash == Some(acknowledgement_hash) {
+                transaction.commit().map_err(MlsClientError::new)?;
+                Ok(())
+            } else {
+                Err(MlsClientError::new(
+                    "credential rotation already has a different peer acknowledgement",
+                ))
+            };
+        }
+        self.validate_credential_rotation_record(&record)?;
+        if SignatureKeyPair::read(
+            self.provider.storage(),
+            &record.old_signing_public_key,
+            CIPHERSUITE.signature_algorithm(),
+        )
+        .is_none()
+        {
+            return Err(MlsClientError::new(
+                "old MLS signing key is missing before peer acknowledgement",
+            ));
+        }
+
+        let group_id_object = self
+            .group
+            .as_ref()
+            .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?
+            .group_id()
+            .clone();
+        let expected_group_epoch = self
+            .group
+            .as_ref()
+            .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?
+            .epoch()
+            .as_u64();
+        let mut group = self
+            .group
+            .take()
+            .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?;
+
+        let operation_result = (|| {
+            let incoming =
+                MlsMessageIn::tls_deserialize_exact(message_bytes).map_err(MlsClientError::new)?;
+            let protocol_message = incoming
+                .try_into_protocol_message()
+                .map_err(MlsClientError::new)?;
+            if !matches!(&protocol_message, ProtocolMessage::PrivateMessage(_))
+                || protocol_message.content_type() != ContentType::Application
+            {
+                return Err(MlsClientError::new(
+                    "credential-rotation acknowledgement must be a private MLS application message",
+                ));
             }
+            let processed = group
+                .process_message(&self.provider, protocol_message)
+                .map_err(MlsClientError::new)?;
+            let message_group_id = processed
+                .group_id()
+                .tls_serialize_detached()
+                .map_err(MlsClientError::new)?;
+            if message_group_id != record.group_id
+                || processed.epoch().as_u64() != expected_group_epoch
+                || group.epoch().as_u64() != expected_group_epoch
+            {
+                return Err(MlsClientError::new(
+                    "credential-rotation acknowledgement belongs to a different group or epoch",
+                ));
+            }
+            let sender_index = match processed.sender() {
+                Sender::Member(index) => *index,
+                _ => {
+                    return Err(MlsClientError::new(
+                        "credential-rotation acknowledgement must come from a current group member",
+                    ));
+                }
+            };
+            let member = group.member_at(sender_index).ok_or_else(|| {
+                MlsClientError::new(
+                    "credential-rotation acknowledgement sender is not a current group member",
+                )
+            })?;
+            if processed.credential().serialized_content() != record.peer_identity
+                || member.credential.serialized_content() != record.peer_identity
+                || member.signature_key.as_slice() != record.peer_signing_public_key
+            {
+                return Err(MlsClientError::new(
+                    "credential-rotation acknowledgement sender does not match the pinned peer",
+                ));
+            }
+            let plaintext = match processed.into_content() {
+                ProcessedMessageContent::ApplicationMessage(message) => message.into_bytes(),
+                _ => {
+                    return Err(MlsClientError::new(
+                        "credential-rotation acknowledgement is not an application message",
+                    ));
+                }
+            };
+            let expected_payload = encode_signing_credential_rotation_ack(
+                operation_id,
+                &record.group_id,
+                &record.new_signing_public_key,
+            )?;
+            if plaintext != expected_payload {
+                return Err(MlsClientError::new(
+                    "credential-rotation acknowledgement does not bind the operation, group, and new signing key",
+                ));
+            }
+
+            credential_rotation_store::mark_peer_acknowledged(
+                connection.as_ref(),
+                operation_id,
+                acknowledgement_hash,
+            )?;
             SignatureKeyPair::delete(
                 self.provider.storage(),
                 &record.old_signing_public_key,
                 CIPHERSUITE.signature_algorithm(),
             )
             .map_err(MlsClientError::new)?;
-            credential_rotation_store::mark_delivered(connection, operation_id, relay_sequence)?;
-            advance_profile_generation(connection)?;
+            advance_profile_generation(connection.as_ref())?;
             Ok(())
-        })
+        })();
+
+        match operation_result {
+            Ok(()) => match transaction.commit() {
+                Ok(()) => {
+                    self.group = Some(group);
+                    Ok(())
+                }
+                Err(commit_error) => {
+                    let commit_error = MlsClientError::new(commit_error);
+                    self.restore_group(&group_id_object).map_err(|restore_error| {
+                        MlsClientError::new(format!(
+                            "{commit_error}; persisted MLS group could not be reloaded: {restore_error}"
+                        ))
+                    })?;
+                    Err(commit_error)
+                }
+            },
+            Err(operation_error) => {
+                let rollback_result = transaction.rollback();
+                let restore_result = self.restore_group(&group_id_object);
+                match (rollback_result, restore_result) {
+                    (Ok(()), Ok(())) => Err(operation_error),
+                    (Err(rollback_error), Ok(())) => Err(MlsClientError::new(format!(
+                        "{operation_error}; credential-rotation acknowledgement rollback failed: {rollback_error}"
+                    ))),
+                    (Ok(()), Err(restore_error)) => Err(MlsClientError::new(format!(
+                        "{operation_error}; MLS group reload after acknowledgement rollback failed: {restore_error}"
+                    ))),
+                    (Err(rollback_error), Err(restore_error)) => Err(MlsClientError::new(format!(
+                        "{operation_error}; credential-rotation acknowledgement rollback failed: {rollback_error}; group reload failed: {restore_error}"
+                    ))),
+                }
+            }
+        }
     }
 
     fn validate_credential_rotation_record(
