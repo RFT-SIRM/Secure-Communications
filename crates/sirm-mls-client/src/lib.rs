@@ -1581,6 +1581,11 @@ impl MlsClient<SqliteMlsProvider> {
                 "a Welcome or group invitation operation is pending; recover or complete it before processing control messages",
             ));
         }
+        credential_rotation_store::reject_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+            "control-message",
+        )?;
         if operation_store::get(connection.as_ref(), operation_id)?.is_some()
             || key_package_store::get(connection.as_ref(), operation_id)?.is_some()
             || welcome_store::get(connection.as_ref(), operation_id)?.is_some()
@@ -2477,6 +2482,11 @@ impl MlsClient<SqliteMlsProvider> {
             connection.as_ref(),
             operation_id,
         )?;
+        credential_rotation_store::reject_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+            "KeyPackage",
+        )?;
         if operation_store::get(connection.as_ref(), operation_id)?.is_some() {
             return Err(MlsClientError::new(
                 "MLS operation ID is already used by an application-message operation",
@@ -2826,6 +2836,11 @@ impl MlsClient<SqliteMlsProvider> {
             operation_id,
         )?;
         welcome_store::reject_application_operation_id_reuse(connection.as_ref(), operation_id)?;
+        credential_rotation_store::reject_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+            "application-message",
+        )?;
         group_invitation_store::reject_application_operation_id_reuse(
             connection.as_ref(),
             operation_id,
