@@ -855,6 +855,11 @@ impl MlsClient<SqliteMlsProvider> {
                 "client already belongs to an MLS group",
             ));
         }
+        if welcome_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "another Welcome acceptance is already pending for this profile",
+            ));
+        }
         if operation_store::get(connection.as_ref(), operation_id)?.is_some()
             || key_package_store::get(connection.as_ref(), operation_id)?.is_some()
         {
