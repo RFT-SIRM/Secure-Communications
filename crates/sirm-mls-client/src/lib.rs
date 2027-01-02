@@ -77,6 +77,17 @@ pub struct Invitation {
     pub welcome: Vec<u8>,
 }
 
+/// Durable MLS signing-credential rotation artifact.
+///
+/// Deliver `commit` to the active group using `operation_id.to_hex()` as the
+/// relay idempotency key. Publish `credential_pin` to the authenticated
+/// contact-verification channel only after the commit is accepted by the relay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MlsSigningCredentialRotation {
+    pub commit: Vec<u8>,
+    pub credential_pin: MlsCredentialPin,
+}
+
 /// A caller-supplied pin for a remote MLS credential.
 ///
 /// The pin binds the opaque BasicCredential identity bytes to the Ed25519
