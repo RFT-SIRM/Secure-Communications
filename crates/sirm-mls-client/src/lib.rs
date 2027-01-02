@@ -934,10 +934,14 @@ where
 impl MlsClient<SqliteMlsProvider> {
     /// Rotate the local MLS signature key through an authenticated self-update.
     ///
-    /// The new private key, updated group state, profile metadata, exact Commit
-    /// bytes, and operation identity are committed atomically. Retrying the same
-    /// ID returns the exact same Commit and new public pin. Group-state changes
-    /// remain blocked until the caller records the relay's accepted receipt.
+    /// This runtime increment is restricted to exactly two-member groups. The
+    /// new private key, updated group state, profile metadata, exact Commit, and
+    /// expected peer pin are committed atomically. Retrying the same ID returns
+    /// the exact same Commit and new public pin. Group-state changes stay blocked
+    /// until the peer has processed and explicitly approved that Commit, then
+    /// returned a private MLS application acknowledgement bound to the operation
+    /// ID, group ID, and new signing key. A relay queue receipt alone is not
+    /// sufficient to retire the previous signing key.
     ///
     /// The public BasicCredential identity label remains unchanged. This API
     /// rotates the MLS signing key, not the SQLCipher profile-encryption key.
@@ -1227,7 +1231,7 @@ impl MlsClient<SqliteMlsProvider> {
     /// Create an encrypted peer acknowledgement after the remote member has
     /// processed and explicitly approved the self-update Commit.
     ///
-    /// The caller supplies a separate operation ID for this outbound
+    /// The caller supplies a separate durable operation ID for this outbound
     /// application message. The acknowledgement plaintext binds the original
     /// rotation ID, group ID, and new signing public key. It is emitted only
     /// after the expected pin is installed in the current group epoch.
