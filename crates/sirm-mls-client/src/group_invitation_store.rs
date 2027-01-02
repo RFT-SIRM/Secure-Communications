@@ -210,7 +210,9 @@ pub(crate) fn get(
         .try_into()
         .map_err(|_| MlsClientError::new("group-invitation request commitment is malformed"))?;
     if group_id.is_empty() || group_id.len() > 256 {
-        return Err(MlsClientError::new("group-invitation group ID is malformed"));
+        return Err(MlsClientError::new(
+            "group-invitation group ID is malformed",
+        ));
     }
     let generation: [u8; 8] = generation
         .try_into()
@@ -218,7 +220,11 @@ pub(crate) fn get(
     let delivered = match delivered {
         0 => false,
         1 => true,
-        _ => return Err(MlsClientError::new("group-invitation delivery flag is malformed")),
+        _ => {
+            return Err(MlsClientError::new(
+                "group-invitation delivery flag is malformed",
+            ))
+        }
     };
     if delivered == result.is_some() {
         return Err(MlsClientError::new(
@@ -348,9 +354,7 @@ fn reject_operation_id_reuse(
 pub(crate) fn has_pending(connection: &Connection) -> Result<bool> {
     connection
         .query_row(
-            &format!(
-                "SELECT 1 FROM {TABLE} WHERE delivered = 0 LIMIT 1"
-            ),
+            &format!("SELECT 1 FROM {TABLE} WHERE delivered = 0 LIMIT 1"),
             [],
             |_| Ok(()),
         )
