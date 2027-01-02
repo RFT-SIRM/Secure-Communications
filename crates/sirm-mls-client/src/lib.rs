@@ -152,6 +152,86 @@ pub struct MlsControlMessageReview {
     pub self_removed: bool,
 }
 
+fn summarize_control_proposal(
+    queued: &QueuedProposal,
+) -> MlsControlProposalSummary {
+    let (removed_member_leaf_index, added_member_identity) = match queued.proposal() {
+        Proposal::Remove(proposal) => (Some(proposal.removed().to_string()), None),
+        Proposal::Add(proposal) => (
+            None,
+            Some(
+                proposal
+                    .key_package()
+                    .leaf_node()
+                    .credential()
+                    .serialized_content()
+                    .to_vec(),
+            ),
+        ),
+        _ => (None, None),
+    };
+    MlsControlProposalSummary {
+        proposal_type: format!("{:?}", queued.proposal().proposal_type()),
+        proposal_reference: queued.proposal_reference_ref().as_slice().to_vec(),
+        removed_member_leaf_index,
+        added_member_identity,
+    }
+}
+
+fn control_review_from_processed(
+    operation_id: OperationId,
+    group_id: Vec<u8>,
+    processed: &ProcessedMessage,
+    sender_pin: MlsCredentialPin,
+    content: &ProcessedMessageContent,
+) -> Result<(MlsControlMessageReview, control_operation_store::StoredControlPayload)> {
+    let sender_index = match processed.sender() {
+        Sender::Member(index) => *index,
+        _ => {
+            return Err(MlsClientError::new(
+                "only authenticated MLS messages from current group members are accepted for control review",
+            ));
+        }
+    };
+    let source_epoch = processed.epoch().as_u64();
+    let (kind, target_epoch, proposals, self_removed, payload) = match content {
+        ProcessedMessageContent::ProposalMessage(proposal) => (
+            MlsControlMessageKind::Proposal,
+            None,
+            vec![summarize_control_proposal(proposal)],
+            false,
+            control_operation_store::StoredControlPayload::Proposal((**proposal).clone()),
+        ),
+        ProcessedMessageContent::StagedCommitMessage(staged_commit) => (
+            MlsControlMessageKind::Commit,
+            Some(staged_commit.epoch().as_u64()),
+            staged_commit
+                .queued_proposals()
+                .map(summarize_control_proposal)
+                .collect(),
+            staged_commit.self_removed(),
+            control_operation_store::StoredControlPayload::Commit((**staged_commit).clone()),
+        ),
+        _ => {
+            return Err(MlsClientError::new(
+                "only standalone MLS Proposal and staged Commit content can enter control review",
+            ));
+        }
+    };
+    let review = MlsControlMessageReview {
+        operation_id,
+        kind,
+        group_id,
+        source_epoch,
+        target_epoch,
+        sender_pin,
+        sender_leaf_index: sender_index.to_string(),
+        proposals,
+        self_removed,
+    };
+    Ok((review, payload))
+}
+
 /// One local MLS client, parameterized by its OpenMLS provider.
 ///
 /// The default provider is ephemeral and intended for tests. Use
