@@ -208,6 +208,9 @@ noncomputable def retryDisposition
                           else if journal.kind = .groupInvitationCreation then
                             if state.relayDeliveryAcknowledged then .resumePending
                             else .returnPublishedResult
+                          else if journal.kind = .inboundControlMessageReview then
+                            if state.controlReviewDecided then .resumePending
+                            else .returnPublishedResult
                           else
                             .returnPublishedResult
                         else
@@ -268,6 +271,8 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (noApplicationAcknowledgement : state.applicationAcknowledged = false)
       (noRelayAcknowledgement : state.relayAcknowledged = false)
       (noRelayDeliveryAcknowledgement : state.relayDeliveryAcknowledged = false)
+      (noControlReviewPending : state.controlReviewPending = false)
+      (noControlReviewDecision : state.controlReviewDecided = false)
       : TransitionStep state
           { state with
             phase := .prepared
@@ -948,14 +953,6 @@ theorem transition_preserves_unique_completed_operation_ids
     (uniqueBefore : CompletedOperationIdsUnique state) :
     CompletedOperationIdsUnique next := by
   cases step <;> simp_all [CompletedOperationIdsUnique, List.nodup_cons]
-
-theorem control_review_decision_clears_pending_state
-    (state next : ProfileState)
-    (step : TransitionStep state next)
-    (wasPending : state.controlReviewPending = true)
-    (decisionRecorded : next.controlReviewDecided = true) :
-    next.controlReviewPending = false := by
-  cases step <;> simp_all
 
 theorem inbound_relay_acknowledgement_requires_application_ack
     (state next : ProfileState)
