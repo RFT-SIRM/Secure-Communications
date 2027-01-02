@@ -60,6 +60,16 @@ pub(crate) struct StoredWelcomeOperation {
     pub(crate) state: WelcomeOperationState,
 }
 
+pub(crate) struct PreparedWelcomeOperation<'a> {
+    pub(crate) operation_id: OperationId,
+    pub(crate) request_commitment: [u8; 32],
+    pub(crate) key_package_ref: &'a [u8],
+    pub(crate) welcome_bytes: &'a [u8],
+    pub(crate) inviter: &'a MlsCredentialPin,
+    pub(crate) key_package_bundle: &'a [u8],
+    pub(crate) generation: u64,
+}
+
 /// Initialize the Welcome journal and enforce operation-ID uniqueness across
 /// application messages, KeyPackage creation, and Welcome acceptance.
 pub(crate) fn initialize(connection: &Connection) -> Result<()> {
@@ -263,14 +273,17 @@ pub(crate) fn get(
 
 pub(crate) fn insert_prepared(
     connection: &Connection,
-    operation_id: OperationId,
-    request_commitment: [u8; 32],
-    key_package_ref: &[u8],
-    welcome_bytes: &[u8],
-    inviter: &MlsCredentialPin,
-    key_package_bundle: &[u8],
-    generation: u64,
+    prepared: PreparedWelcomeOperation<'_>,
 ) -> Result<()> {
+    let PreparedWelcomeOperation {
+        operation_id,
+        request_commitment,
+        key_package_ref,
+        welcome_bytes,
+        inviter,
+        key_package_bundle,
+        generation,
+    } = prepared;
     if key_package_ref.len() != 32 {
         return Err(MlsClientError::new(
             "Welcome operation KeyPackage reference must contain exactly 32 bytes",
