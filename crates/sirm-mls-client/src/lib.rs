@@ -1694,6 +1694,45 @@ fn validate_wire_size(bytes: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        fs,
+        path::PathBuf,
+        sync::atomic::{AtomicU64, Ordering},
+    };
+
+    static NEXT_TEST_PROFILE_ID: AtomicU64 = AtomicU64::new(0);
+
+    struct TestProfileDirectory(PathBuf);
+
+    impl TestProfileDirectory {
+        fn new() -> Self {
+            let id = NEXT_TEST_PROFILE_ID.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "sirm-mls-welcome-recovery-{}-{id}",
+                std::process::id()
+            ));
+            fs::create_dir(&path).expect("create temporary MLS profile directory");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&path, fs::Permissions::from_mode(0o700))
+                    .expect("restrict temporary MLS profile directory");
+            }
+            Self(path)
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TestProfileDirectory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const TEST_PROFILE_KEY: [u8; 32] = [0x73; 32];
 
     #[test]
     fn rejects_authenticated_application_payloads_over_the_inbound_limit() {
@@ -1729,6 +1768,105 @@ mod tests {
             bob.process_application_message(&following)
                 .expect("process following generation"),
             b"following authenticated message"
+        );
+    }
+
+    #[test]
+    fn staged_welcome_recovers_from_process_interruption_before_group_import() {
+        let alice_directory = TestProfileDirectory::new();
+        let bob_directory = TestProfileDirectory::new();
+        let mut alice = PersistentMlsClient::open_with_key(
+            alice_directory.path(),
+            b"alice-crash-recovery",
+            &TEST_PROFILE_KEY,
+        )
+        .expect("create persistent Alice");
+        let mut bob = PersistentMlsClient::open_with_key(
+            bob_directory.path(),
+            b"bob-crash-recovery",
+            &TEST_PROFILE_KEY,
+        )
+        .expect("create persistent Bob");
+
+        let alice_pin = alice.credential_pin().expect("Alice credential pin");
+        let bob_pin = bob.credential_pin().expect("Bob credential pin");
+        let key_package_operation_id = OperationId::from_bytes([0x61; 16]);
+        let join_operation_id = OperationId::from_bytes([0x62; 16]);
+        let key_package = match bob
+            .create_key_package_idempotent(key_package_operation_id)
+            .expect("create idempotent Bob KeyPackage")
+        {
+            OperationOutcome::Pending(bytes) => bytes,
+            other => panic!("new KeyPackage must be pending, got {other:?}"),
+        };
+        let invitation = alice
+            .create_group_and_invite(&key_package, &bob_pin)
+            .expect("create Welcome for Bob");
+
+        let generation_before_staging =
+            bob.local_state_generation().expect("Bob generation before staging");
+        let commitment = welcome_store::request_commitment(
+            &bob.identity,
+            &invitation.welcome,
+            &alice_pin,
+        );
+        bob.prepare_welcome_join(
+            join_operation_id,
+            commitment,
+            &invitation.welcome,
+            &alice_pin,
+        )
+        .expect("durably prepare Welcome acceptance");
+
+        // Simulate process death after OpenMLS has consumed the live
+        // KeyPackageBundle and the Staged phase has committed, but before
+        // StagedWelcome::into_group is called.
+        assert!(
+            bob.execute_welcome_join(join_operation_id, true).is_err(),
+            "the injected interruption must stop before group import"
+        );
+        let generation_after_staging =
+            bob.local_state_generation().expect("Bob generation after staging");
+        assert_eq!(
+            generation_after_staging,
+            generation_before_staging + 1,
+            "the one-time KeyPackage consumption is committed exactly once"
+        );
+        assert!(
+            bob.group.is_none(),
+            "the staged but not imported profile must still have no active group"
+        );
+        drop(bob);
+
+        // A new process restores the protected KeyPackageBundle from the
+        // pending journal, stages the exact same Welcome again, imports the
+        // group, and commits the terminal operation tombstone.
+        let mut bob = PersistentMlsClient::open_with_key(
+            bob_directory.path(),
+            b"bob-crash-recovery",
+            &TEST_PROFILE_KEY,
+        )
+        .expect("reopen Bob after interruption");
+        assert!(
+            bob.group.is_none(),
+            "profile metadata must not claim a group before import commits"
+        );
+        bob.recover_join_group(join_operation_id)
+            .expect("recover staged Welcome after restart");
+        assert_eq!(bob.member_count().expect("recovered group members"), 2);
+        let generation_after_import =
+            bob.local_state_generation().expect("Bob generation after group import");
+        assert_eq!(
+            generation_after_import,
+            generation_after_staging + 1,
+            "replaying a staged Welcome must not advance the consumption generation twice"
+        );
+
+        bob.recover_join_group(join_operation_id)
+            .expect("repeat completed Welcome recovery");
+        assert_eq!(
+            bob.local_state_generation().expect("generation after completed retry"),
+            generation_after_import
         );
     }
 }
