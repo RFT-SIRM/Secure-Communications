@@ -3137,6 +3137,7 @@ impl MlsClient<SqliteMlsProvider> {
             OperationKind::InboundApplicationMessage,
             commitment,
             delivery,
+            None,
             |group, provider, _signer| {
                 let message =
                     MlsMessageIn::tls_deserialize_exact(bytes).map_err(MlsClientError::new)?;
@@ -3215,6 +3216,7 @@ impl MlsClient<SqliteMlsProvider> {
         kind: OperationKind,
         request_commitment: [u8; 32],
         delivery: Option<RelayDeliveryId>,
+        peer_credential_acknowledgement: Option<OperationId>,
         operation: impl FnOnce(&mut MlsGroup, &SqliteMlsProvider, &SignatureKeyPair) -> Result<Vec<u8>>,
     ) -> Result<OperationOutcome<Vec<u8>>> {
         let group_id = self
