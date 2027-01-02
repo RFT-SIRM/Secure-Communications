@@ -14,6 +14,7 @@ inductive OperationKind where
   | inboundApplicationMessage
   | keyPackageCreationOrConsumption
   | welcomeAcceptance
+  | groupInvitationCreation
   | commitOrProposalApplication
   | credentialOrProfileKeyChange
   deriving DecidableEq, Repr
@@ -47,9 +48,10 @@ def ApplicationAcknowledgementRequired : OperationKind → Prop
   | .inboundApplicationMessage => True
   | _ => False
 
-/-- Outbound ciphertext is not complete until the relay returns an accepted delivery receipt. -/
+/-- Outbound ciphertext or group-invitation artifacts require an accepted delivery receipt. -/
 def OutboundDeliveryReceiptRequired : OperationKind → Prop
   | .outboundApplicationMessage => True
+  | .groupInvitationCreation => True
   | _ => False
 
 /--
@@ -189,6 +191,9 @@ noncomputable def retryDisposition
                             if state.applicationAcknowledged then .resumePending
                             else .returnPublishedResult
                           else if journal.kind = .outboundApplicationMessage then
+                            if state.relayDeliveryAcknowledged then .resumePending
+                            else .returnPublishedResult
+                          else if journal.kind = .groupInvitationCreation then
                             if state.relayDeliveryAcknowledged then .resumePending
                             else .returnPublishedResult
                           else
@@ -403,15 +408,18 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
           { state with relayAcknowledged := true }
 
   /--
-  An outbound relay receipt is recorded only after the published ciphertext
-  has been released and the relay has accepted its exact idempotency key.
+  An outbound relay receipt is recorded only after the published ciphertext or
+  group-invitation artifacts have been released and the relay has accepted the
+  exact idempotency key.
   -/
   | acknowledgeOutboundDelivery
       (state : ProfileState)
       (writerLeaseHeld : state.writerLeaseHeld = true)
       (entry : TransitionJournal)
       (isPublished : state.phase = .published)
-      (isOutbound : entry.kind = .outboundApplicationMessage)
+      (isOutbound :
+        entry.kind = .outboundApplicationMessage ∨
+        entry.kind = .groupInvitationCreation)
       (anchorIsAvailable : state.anchorAvailable = true)
       (journalMatches : state.journal = some entry)
       (profileMatches : entry.profileCommitment = state.profileCommitment)
@@ -773,6 +781,17 @@ theorem outbound_completion_requires_delivery_receipt
     state.relayDeliveryAcknowledged = true := by
   cases step <;> simp_all [OutboundDeliveryReceiptRequired]
 
+theorem group_invitation_completion_requires_delivery_receipt
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (stateWasPublished : state.phase = .published)
+    (entry : TransitionJournal)
+    (journalMatches : state.journal = some entry)
+    (isGroupInvitation : entry.kind = .groupInvitationCreation)
+    (isComplete : next.phase = .ready) :
+    state.relayDeliveryAcknowledged = true := by
+  cases step <;> simp_all [OutboundDeliveryReceiptRequired]
+
 theorem matching_published_retry_returns_durable_result
     (state : ProfileState)
     (entry : TransitionJournal)
@@ -839,6 +858,28 @@ theorem acknowledged_outbound_retry_resumes_without_redelivery
     anchorIsAvailable, databaseMatchesAnchor, resultIsDurable,
     deliveryWasAcknowledged]
 
+
+theorem acknowledged_group_invitation_retry_resumes_without_redelivery
+    (state : ProfileState)
+    (entry : TransitionJournal)
+    (ledgerIsDurable : state.completedLedgerDurable = true)
+    (ledgerIdsAreUnique : CompletedOperationIdsUnique state)
+    (journalMatches : state.journal = some entry)
+    (isGroupInvitation : entry.kind = .groupInvitationCreation)
+    (isPublished : state.phase = .published)
+    (anchorIsAvailable : state.anchorAvailable = true)
+    (databaseMatchesAnchor : state.databaseGeneration = state.anchorGeneration)
+    (resultIsDurable : state.resultDurable = true)
+    (deliveryWasAcknowledged : state.relayDeliveryAcknowledged = true) :
+    retryDisposition state entry.operationId entry.kind entry.requestCommitment =
+      .resumePending := by
+  have ledgerIdsAreUnique' :
+      (state.completedOperations.map (fun operation => operation.operationId)).Nodup := by
+    simpa [CompletedOperationIdsUnique] using ledgerIdsAreUnique
+  simp [retryDisposition, CompletedOperationIdsUnique, ledgerIsDurable,
+    ledgerIdsAreUnique', journalMatches, isGroupInvitation, isPublished,
+    anchorIsAvailable, databaseMatchesAnchor, resultIsDurable,
+    deliveryWasAcknowledged]
 
 theorem transition_preserves_completed_operation_tombstones
     (state next : ProfileState)

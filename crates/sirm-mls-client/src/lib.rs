@@ -15,6 +15,7 @@ use rusqlite::Connection;
 use zeroize::Zeroizing;
 
 pub mod anchor;
+mod group_invitation_store;
 mod key_package_store;
 mod operation_store;
 pub mod operations;
@@ -361,6 +362,18 @@ where
         key_package: &[u8],
         expected_peer: &MlsCredentialPin,
     ) -> Result<Invitation> {
+        if let Some(connection) = self.transaction_connection.as_ref() {
+            if group_invitation_store::has_pending(connection.as_ref())? {
+                return Err(MlsClientError::new(
+                    "a durable group invitation is pending; recover or acknowledge it before using the legacy group-creation API",
+                ));
+            }
+            if welcome_store::has_pending(connection.as_ref())? {
+                return Err(MlsClientError::new(
+                    "a durable Welcome acceptance is pending; recover it before starting a new group",
+                ));
+            }
+        }
         if self.group.is_some() {
             return Err(MlsClientError::new(
                 "client already belongs to an MLS group",
@@ -454,6 +467,11 @@ where
             if welcome_store::has_pending(connection.as_ref())? {
                 return Err(MlsClientError::new(
                     "a durable Welcome acceptance is pending; recover it before using the legacy join API",
+                ));
+            }
+            if group_invitation_store::has_pending(connection.as_ref())? {
+                return Err(MlsClientError::new(
+                    "a durable group invitation is pending; recover or acknowledge it before accepting a Welcome",
                 ));
             }
         }
@@ -649,6 +667,11 @@ where
                 .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?;
             return operation(group, &self.provider, &self.signature_keys);
         };
+        if group_invitation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "a group invitation is pending; recover or acknowledge it before advancing MLS group state",
+            ));
+        }
 
         let transaction = connection
             .unchecked_transaction()
@@ -735,6 +758,223 @@ where
 /// committed in one SQLite transaction. These APIs are intentionally limited
 /// to the persistent client; the in-memory test client has no durable ledger.
 impl MlsClient<SqliteMlsProvider> {
+    /// Create a new MLS group and persist its exact Commit/Welcome pair as one
+    /// retryable outbound invitation operation.
+    ///
+    /// The caller-supplied operation ID must be cryptographically random and
+    /// retained until both artifacts have been durably accepted by their
+    /// delivery path. An identical retry returns the exact stored pair without
+    /// creating another group or advancing profile generation.
+    pub fn create_group_and_invite_idempotent(
+        &mut self,
+        operation_id: OperationId,
+        key_package: &[u8],
+        expected_peer: &MlsCredentialPin,
+    ) -> Result<OperationOutcome<Invitation>> {
+        validate_wire_size(key_package)?;
+        let request_commitment =
+            group_invitation_store::request_commitment(&self.identity, key_package, expected_peer);
+        let connection = self.transaction_connection.clone().ok_or_else(|| {
+            MlsClientError::new("persistent group-invitation outbox is unavailable")
+        })?;
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(MlsClientError::new)?;
+
+        if let Some(record) = group_invitation_store::get(connection.as_ref(), operation_id)? {
+            if record.request_commitment != request_commitment {
+                return Err(MlsClientError::new(
+                    "group-invitation operation ID was reused with a different KeyPackage or peer pin",
+                ));
+            }
+            self.validate_group_invitation_record(&record)?;
+            let outcome = if record.delivered {
+                OperationOutcome::AlreadyCompleted
+            } else {
+                OperationOutcome::Pending(group_invitation_store::decode_invitation(
+                    record.result.as_deref().ok_or_else(|| {
+                        MlsClientError::new(
+                            "pending group invitation has no recoverable Commit/Welcome pair",
+                        )
+                    })?,
+                )?)
+            };
+            transaction.commit().map_err(MlsClientError::new)?;
+            return Ok(outcome);
+        }
+
+        if welcome_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "a durable Welcome acceptance is pending; recover it before starting a new group",
+            ));
+        }
+        if self.group.is_some() {
+            return Err(MlsClientError::new(
+                "client already belongs to an MLS group",
+            ));
+        }
+        if group_invitation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "another group invitation is already pending for this profile",
+            ));
+        }
+        if operation_store::get(connection.as_ref(), operation_id)?.is_some()
+            || key_package_store::get(connection.as_ref(), operation_id)?.is_some()
+            || welcome_store::get(connection.as_ref(), operation_id)?.is_some()
+        {
+            return Err(MlsClientError::new(
+                "MLS operation ID is already used by another operation kind",
+            ));
+        }
+
+        // Parse into OpenMLS's untrusted input type, then validate the signature,
+        // protocol version, and ciphersuite before any group state is created.
+        let peer_key_package_in =
+            KeyPackageIn::tls_deserialize_exact(key_package).map_err(MlsClientError::new)?;
+        let peer_key_package = peer_key_package_in
+            .validate(self.provider.crypto(), ProtocolVersion::Mls10)
+            .map_err(MlsClientError::new)?;
+        if peer_key_package.ciphersuite() != CIPHERSUITE {
+            return Err(MlsClientError::new(
+                "peer KeyPackage uses an unsupported ciphersuite",
+            ));
+        }
+        let peer_leaf = peer_key_package.leaf_node();
+        if peer_leaf.credential().serialized_content() != expected_peer.identity()
+            || peer_leaf.signature_key().as_slice() != expected_peer.signature_public_key()
+        {
+            return Err(MlsClientError::new(
+                "peer KeyPackage credential does not match the trusted identity and signing-key pin",
+            ));
+        }
+
+        let config = MlsGroupCreateConfig::builder()
+            .ciphersuite(CIPHERSUITE)
+            .use_ratchet_tree_extension(true)
+            .build();
+        let mut group = MlsGroup::new(
+            &self.provider,
+            &self.signature_keys,
+            &config,
+            self.credential.clone(),
+        )
+        .map_err(MlsClientError::new)?;
+
+        let (commit, welcome, _) = group
+            .add_members(
+                &self.provider,
+                &self.signature_keys,
+                std::slice::from_ref(&peer_key_package),
+            )
+            .map_err(MlsClientError::new)?;
+        group
+            .merge_pending_commit(&self.provider)
+            .map_err(MlsClientError::new)?;
+
+        let invitation = Invitation {
+            commit: commit.to_bytes().map_err(MlsClientError::new)?,
+            welcome: welcome
+                .tls_serialize_detached()
+                .map_err(MlsClientError::new)?,
+        };
+        let result = group_invitation_store::encode_invitation(&invitation)?;
+        let group_id_object = group.group_id().clone();
+        let group_id = group_id_object
+            .tls_serialize_detached()
+            .map_err(MlsClientError::new)?;
+
+        // The metadata generation, group state, exact outbound result, and
+        // operation tombstone are published in one SQLCipher transaction.
+        let generation = advance_profile_generation(connection.as_ref())?;
+        self.persist_metadata(Some(&group))?;
+        group_invitation_store::insert(
+            connection.as_ref(),
+            operation_id,
+            request_commitment,
+            &group_id,
+            &result,
+            generation,
+        )?;
+
+        match transaction.commit() {
+            Ok(()) => {
+                self.group = Some(group);
+                Ok(OperationOutcome::Pending(invitation))
+            }
+            Err(commit_error) => {
+                let commit_error = MlsClientError::new(commit_error);
+                self.restore_group(&group_id_object)
+                    .map_err(|restore_error| {
+                        MlsClientError::new(format!(
+                            "{commit_error}; persisted MLS group could not be reloaded: {restore_error}"
+                        ))
+                    })?;
+                Err(commit_error)
+            }
+        }
+    }
+
+    /// Recover the exact pending Commit/Welcome pair after a restart.
+    pub fn recover_group_invitation(
+        &self,
+        operation_id: OperationId,
+    ) -> Result<OperationOutcome<Invitation>> {
+        self.with_operation_ledger_transaction(|connection| {
+            let record = group_invitation_store::get(connection, operation_id)?
+                .ok_or_else(|| MlsClientError::new("group invitation is not in the outbox"))?;
+            self.validate_group_invitation_record(&record)?;
+            if record.delivered {
+                return Ok(OperationOutcome::AlreadyCompleted);
+            }
+            let encoded = record.result.ok_or_else(|| {
+                MlsClientError::new("pending group invitation has no recoverable result")
+            })?;
+            Ok(OperationOutcome::Pending(
+                group_invitation_store::decode_invitation(&encoded)?,
+            ))
+        })
+    }
+
+    /// Retire the exact invitation payload after both its Commit and Welcome
+    /// have been durably accepted by their delivery paths. The operation
+    /// tombstone remains, and repeating this acknowledgement is idempotent.
+    pub fn mark_group_invitation_delivered(&self, operation_id: OperationId) -> Result<()> {
+        self.with_operation_ledger_transaction(|connection| {
+            let record = group_invitation_store::get(connection, operation_id)?
+                .ok_or_else(|| MlsClientError::new("group invitation is not in the outbox"))?;
+            self.validate_group_invitation_record(&record)?;
+            group_invitation_store::mark_delivered(connection, operation_id)
+        })
+    }
+
+    fn validate_group_invitation_record(
+        &self,
+        record: &group_invitation_store::StoredGroupInvitation,
+    ) -> Result<()> {
+        if record.generation > self.provider.state_generation()? {
+            return Err(MlsClientError::new(
+                "group-invitation generation is ahead of the profile generation",
+            ));
+        }
+        let group_id = self
+            .group
+            .as_ref()
+            .ok_or_else(|| {
+                MlsClientError::new(
+                    "group-invitation outbox exists but its MLS group is not restored",
+                )
+            })?
+            .group_id()
+            .tls_serialize_detached()
+            .map_err(MlsClientError::new)?;
+        if group_id != record.group_id {
+            return Err(MlsClientError::new(
+                "group-invitation outbox refers to a different restored MLS group",
+            ));
+        }
+        Ok(())
+    }
+
     /// Generate one KeyPackage under a caller-supplied cryptographically random
     /// operation ID and retain its exact public bytes until OpenMLS consumes the
     /// matching private KeyPackage while staging a Welcome.
@@ -870,6 +1110,15 @@ impl MlsClient<SqliteMlsProvider> {
                 "another Welcome acceptance is already pending for this profile",
             ));
         }
+        if group_invitation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "a durable group invitation is pending; recover or acknowledge it before accepting a Welcome",
+            ));
+        }
+        group_invitation_store::reject_welcome_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
         if operation_store::get(connection.as_ref(), operation_id)?.is_some()
             || key_package_store::get(connection.as_ref(), operation_id)?.is_some()
         {
@@ -1266,6 +1515,10 @@ impl MlsClient<SqliteMlsProvider> {
         }
 
         welcome_store::reject_key_package_operation_id_reuse(connection.as_ref(), operation_id)?;
+        group_invitation_store::reject_key_package_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
         if operation_store::get(connection.as_ref(), operation_id)?.is_some() {
             return Err(MlsClientError::new(
                 "MLS operation ID is already used by an application-message operation",
@@ -1590,12 +1843,21 @@ impl MlsClient<SqliteMlsProvider> {
         let transaction = connection
             .unchecked_transaction()
             .map_err(MlsClientError::new)?;
+        if group_invitation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "a group invitation is pending; recover or acknowledge it before advancing MLS group state",
+            ));
+        }
 
         key_package_store::reject_application_operation_id_reuse(
             connection.as_ref(),
             operation_id,
         )?;
         welcome_store::reject_application_operation_id_reuse(connection.as_ref(), operation_id)?;
+        group_invitation_store::reject_application_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
         if let Some(record) = operation_store::get(connection.as_ref(), operation_id)? {
             self.validate_operation_generation(&record)?;
             if record.kind != kind || record.request_commitment != request_commitment {
@@ -1848,6 +2110,33 @@ mod tests {
         assert!(
             bob.group.is_none(),
             "the staged but not imported profile must still have no active group"
+        );
+
+        // A pending Welcome journal owns the profile's unresolved membership
+        // transition. Neither the new idempotent API nor the legacy API may
+        // create a second group and overwrite that recovery state.
+        let alternate_key_package = alice
+            .create_key_package()
+            .expect("create alternate peer KeyPackage");
+        assert!(
+            bob.create_group_and_invite_idempotent(
+                OperationId::from_bytes([0x64; 16]),
+                &alternate_key_package,
+                &alice_pin,
+            )
+            .is_err(),
+            "a pending Welcome must block a second group-invitation transaction"
+        );
+        assert!(
+            bob.create_group_and_invite(&alternate_key_package, &alice_pin)
+                .is_err(),
+            "the legacy group-creation API must not bypass a pending Welcome"
+        );
+        assert_eq!(
+            bob.local_state_generation()
+                .expect("generation after blocked overlapping operations"),
+            generation_after_staging,
+            "blocked operations must leave the pending Welcome recovery state unchanged"
         );
         drop(bob);
 

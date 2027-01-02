@@ -847,7 +847,7 @@ fn idempotent_key_package_is_recovered_and_tombstoned_when_welcome_consumes_it()
 }
 
 #[test]
-fn existing_profile_initializes_key_package_registry_without_rebuilding_ledger() {
+fn existing_profile_initializes_all_operation_registries_without_rebuilding_ledger() {
     let directory = TestDirectory::new();
     let identity = b"legacy-key-package-registry-profile";
     let generation = {
@@ -882,7 +882,12 @@ fn existing_profile_initializes_key_package_registry_without_rebuilding_ledger()
                  DROP TRIGGER IF EXISTS sirm_mls_welcome_operation_id_unique;
                  DROP TRIGGER IF EXISTS sirm_mls_application_welcome_operation_id_unique;
                  DROP TRIGGER IF EXISTS sirm_mls_key_package_welcome_operation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_group_invitation_operation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_application_group_invitation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_key_package_group_invitation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_welcome_group_invitation_id_unique;
                  DROP INDEX IF EXISTS sirm_mls_welcome_pending_key_package;
+                 DROP TABLE IF EXISTS sirm_mls_group_invitation_operations;
                  DROP TABLE IF EXISTS sirm_mls_welcome_operations;
                  DROP TABLE IF EXISTS sirm_mls_key_package_operations;",
             )
@@ -924,6 +929,11 @@ fn existing_profile_initializes_key_package_registry_without_rebuilding_ledger()
         "sirm_mls_welcome_operation_id_unique",
         "sirm_mls_application_welcome_operation_id_unique",
         "sirm_mls_key_package_welcome_operation_id_unique",
+        "sirm_mls_group_invitation_operations",
+        "sirm_mls_group_invitation_operation_id_unique",
+        "sirm_mls_application_group_invitation_id_unique",
+        "sirm_mls_key_package_group_invitation_id_unique",
+        "sirm_mls_welcome_group_invitation_id_unique",
     ] {
         let exists = connection
             .query_row(
@@ -1074,6 +1084,204 @@ fn idempotent_welcome_rejection_consumes_key_package_and_persists_rejected_tombs
     assert_eq!(
         bob.local_state_generation().expect("reopened generation"),
         generation_after_rejection
+    );
+}
+
+#[test]
+fn idempotent_group_invitation_persists_exact_pair_until_delivery_acknowledgement() {
+    let alice_directory = TestDirectory::new();
+    let bob_directory = TestDirectory::new();
+    let mut alice =
+        open_profile(&alice_directory, b"alice-group-invitation").expect("create Alice profile");
+    let mut bob =
+        open_profile(&bob_directory, b"bob-group-invitation").expect("create Bob profile");
+
+    let alice_pin = alice.credential_pin().expect("Alice credential pin");
+    let bob_pin = bob.credential_pin().expect("Bob credential pin");
+    let key_package_operation_id = OperationId::from_bytes([0x71; 16]);
+    let invitation_operation_id = OperationId::from_bytes([0x72; 16]);
+    let key_package = match bob
+        .create_key_package_idempotent(key_package_operation_id)
+        .expect("create idempotent Bob KeyPackage")
+    {
+        OperationOutcome::Pending(bytes) => bytes,
+        other => panic!("new KeyPackage operation must be pending, got {other:?}"),
+    };
+
+    let generation_before_creation = alice
+        .local_state_generation()
+        .expect("Alice generation before group creation");
+    let invitation = match alice
+        .create_group_and_invite_idempotent(invitation_operation_id, &key_package, &bob_pin)
+        .expect("create idempotent group invitation")
+    {
+        OperationOutcome::Pending(invitation) => invitation,
+        other => panic!("new group invitation must be pending, got {other:?}"),
+    };
+    assert_eq!(alice.member_count().expect("Alice group membership"), 2);
+    let generation_after_creation = alice
+        .local_state_generation()
+        .expect("Alice generation after group creation");
+    assert!(
+        alice
+            .create_application_message(b"must wait for invitation delivery")
+            .is_err(),
+        "legacy group-state transitions must wait for the pending invitation"
+    );
+    assert!(
+        alice
+            .create_application_message_idempotent(
+                OperationId::from_bytes([0x75; 16]),
+                b"must also wait for invitation delivery",
+            )
+            .is_err(),
+        "idempotent group-state transitions must wait for the pending invitation"
+    );
+    assert_eq!(
+        alice
+            .local_state_generation()
+            .expect("generation while invitation is pending"),
+        generation_after_creation
+    );
+    assert_eq!(generation_after_creation, generation_before_creation + 1);
+
+    assert_eq!(
+        alice
+            .create_group_and_invite_idempotent(invitation_operation_id, &key_package, &bob_pin,)
+            .expect("retry group invitation"),
+        OperationOutcome::Pending(invitation.clone()),
+        "same operation ID and request must return the exact committed Commit/Welcome pair"
+    );
+    assert_eq!(
+        alice
+            .local_state_generation()
+            .expect("generation after invitation retry"),
+        generation_after_creation,
+        "an invitation retry must not create another group or advance generation"
+    );
+
+    let wrong_pin = MlsCredentialPin::new(b"wrong-peer-label", bob_pin.signature_public_key())
+        .expect("construct mismatched peer pin");
+    assert!(
+        alice
+            .create_group_and_invite_idempotent(invitation_operation_id, &key_package, &wrong_pin,)
+            .is_err(),
+        "the same operation ID cannot be rebound to a different peer pin"
+    );
+    let mut changed_key_package = key_package.clone();
+    *changed_key_package
+        .last_mut()
+        .expect("serialized KeyPackage is not empty") ^= 1;
+    assert!(
+        alice
+            .create_group_and_invite_idempotent(
+                invitation_operation_id,
+                &changed_key_package,
+                &bob_pin,
+            )
+            .is_err(),
+        "the same operation ID cannot be rebound to different KeyPackage bytes"
+    );
+    assert!(
+        alice
+            .create_group_and_invite(&key_package, &bob_pin)
+            .is_err(),
+        "legacy group creation must not bypass a pending durable invitation"
+    );
+
+    drop(alice);
+    let mut alice =
+        open_profile(&alice_directory, b"alice-group-invitation").expect("reopen Alice profile");
+    assert_eq!(alice.member_count().expect("restored Alice membership"), 2);
+    assert_eq!(
+        alice
+            .recover_group_invitation(invitation_operation_id)
+            .expect("recover the exact invitation after restart"),
+        OperationOutcome::Pending(invitation.clone())
+    );
+    assert_eq!(
+        alice
+            .local_state_generation()
+            .expect("generation after invitation recovery"),
+        generation_after_creation
+    );
+
+    // A successful peer Welcome import models the Welcome delivery path; the
+    // invitation is retired only after the caller confirms both artifacts
+    // (Commit and Welcome) have been accepted by their delivery paths.
+    bob.join_group_idempotent(
+        OperationId::from_bytes([0x73; 16]),
+        &invitation.welcome,
+        &alice_pin,
+    )
+    .expect("Bob accepts the delivered Welcome");
+    assert_eq!(bob.member_count().expect("Bob group membership"), 2);
+
+    alice
+        .mark_group_invitation_delivered(invitation_operation_id)
+        .expect("mark Commit and Welcome delivery accepted");
+    alice
+        .mark_group_invitation_delivered(invitation_operation_id)
+        .expect("repeat invitation delivery acknowledgement");
+    assert_eq!(
+        alice
+            .recover_group_invitation(invitation_operation_id)
+            .expect("read completed invitation tombstone"),
+        OperationOutcome::AlreadyCompleted
+    );
+    assert_eq!(
+        alice
+            .create_group_and_invite_idempotent(invitation_operation_id, &key_package, &bob_pin,)
+            .expect("retry completed invitation"),
+        OperationOutcome::AlreadyCompleted
+    );
+    assert!(
+        alice
+            .create_key_package_idempotent(invitation_operation_id)
+            .is_err(),
+        "a group-invitation operation ID cannot be reused for KeyPackage creation"
+    );
+    assert!(
+        alice
+            .create_application_message_idempotent(
+                invitation_operation_id,
+                b"wrong operation kind",
+            )
+            .is_err(),
+        "a group-invitation operation ID cannot be reused for an application message"
+    );
+    assert_eq!(
+        alice
+            .local_state_generation()
+            .expect("generation after invitation delivery acknowledgement"),
+        generation_after_creation,
+        "outbox acknowledgement does not mutate MLS group state"
+    );
+
+    let application_message = alice
+        .create_application_message(b"application traffic after invitation delivery")
+        .expect("resume group state transitions after delivery acknowledgement");
+    assert_eq!(
+        bob.process_application_message(&application_message)
+            .expect("Bob receives message after invitation delivery"),
+        b"application traffic after invitation delivery"
+    );
+    assert_eq!(
+        alice
+            .local_state_generation()
+            .expect("Alice generation after application message"),
+        generation_after_creation + 1
+    );
+
+    drop(alice);
+    let alice =
+        open_profile(&alice_directory, b"alice-group-invitation").expect("reopen Alice tombstone");
+    assert_eq!(alice.member_count().expect("restored Alice group"), 2);
+    assert_eq!(
+        alice
+            .recover_group_invitation(invitation_operation_id)
+            .expect("recover delivered invitation tombstone"),
+        OperationOutcome::AlreadyCompleted
     );
 }
 
