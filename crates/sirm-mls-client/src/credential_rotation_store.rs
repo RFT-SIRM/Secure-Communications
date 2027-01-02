@@ -318,7 +318,9 @@ pub(crate) fn mark_delivered(
         return Ok(());
     }
     match get(connection, operation_id)? {
-        Some(record) if record.delivered && record.relay_receipt_sequence == Some(relay_sequence) => {
+        Some(record)
+            if record.delivered && record.relay_receipt_sequence == Some(relay_sequence) =>
+        {
             Ok(())
         }
         Some(record) if record.delivered => Err(MlsClientError::new(
