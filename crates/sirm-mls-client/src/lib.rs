@@ -178,14 +178,15 @@ fn summarize_control_proposal(
     }
 }
 
-fn control_review_from_processed(
+fn control_review_from_content(
     operation_id: OperationId,
     group_id: Vec<u8>,
-    processed: &ProcessedMessage,
+    source_epoch: u64,
+    sender: &Sender,
     sender_pin: MlsCredentialPin,
-    content: &ProcessedMessageContent,
+    content: ProcessedMessageContent,
 ) -> Result<(MlsControlMessageReview, control_operation_store::StoredControlPayload)> {
-    let sender_index = match processed.sender() {
+    let sender_index = match sender {
         Sender::Member(index) => *index,
         _ => {
             return Err(MlsClientError::new(
@@ -193,14 +194,13 @@ fn control_review_from_processed(
             ));
         }
     };
-    let source_epoch = processed.epoch().as_u64();
     let (kind, target_epoch, proposals, self_removed, payload) = match content {
         ProcessedMessageContent::ProposalMessage(proposal) => (
             MlsControlMessageKind::Proposal,
             None,
             vec![summarize_control_proposal(proposal)],
             false,
-            control_operation_store::StoredControlPayload::Proposal((**proposal).clone()),
+            control_operation_store::StoredControlPayload::Proposal(*proposal),
         ),
         ProcessedMessageContent::StagedCommitMessage(staged_commit) => (
             MlsControlMessageKind::Commit,
@@ -210,7 +210,7 @@ fn control_review_from_processed(
                 .map(summarize_control_proposal)
                 .collect(),
             staged_commit.self_removed(),
-            control_operation_store::StoredControlPayload::Commit((**staged_commit).clone()),
+            control_operation_store::StoredControlPayload::Commit(*staged_commit),
         ),
         _ => {
             return Err(MlsClientError::new(
