@@ -90,6 +90,29 @@ pub(crate) struct StoredControlOperation {
     pub(crate) state: ControlOperationState,
 }
 
+struct RawPeerCredentialAcknowledgement {
+    control_operation_id: Vec<u8>,
+    group_id: Vec<u8>,
+    peer_identity: Vec<u8>,
+    signing_public_key: Vec<u8>,
+    generation: Vec<u8>,
+    acknowledgement_operation_id: Option<Vec<u8>>,
+    acknowledgement_request_commitment: Option<Vec<u8>>,
+}
+
+/// A peer signing-key change that has been approved locally and is bound to
+/// the recipient's acknowledgement outbox when that ciphertext is queued.
+#[derive(Debug, Clone)]
+pub(crate) struct PeerCredentialAcknowledgement {
+    pub(crate) control_operation_id: OperationId,
+    pub(crate) group_id: Vec<u8>,
+    pub(crate) peer_identity: Vec<u8>,
+    pub(crate) new_signing_public_key: [u8; 32],
+    pub(crate) generation: u64,
+    pub(crate) acknowledgement_operation_id: Option<OperationId>,
+    pub(crate) acknowledgement_request_commitment: Option<[u8; 32]>,
+}
+
 /// Create the control-message journal and enforce operation-ID uniqueness
 /// against every other persistent MLS operation ledger.
 pub(crate) fn initialize(connection: &Connection) -> Result<()> {
@@ -121,6 +144,37 @@ pub(crate) fn initialize(connection: &Connection) -> Result<()> {
             CREATE UNIQUE INDEX IF NOT EXISTS sirm_mls_control_one_pending
                 ON {TABLE}(group_id)
                 WHERE operation_state = 0;
+
+            CREATE TABLE IF NOT EXISTS sirm_mls_peer_credential_acknowledgements (
+                control_operation_id BLOB PRIMARY KEY NOT NULL
+                    CHECK(length(control_operation_id) = 16),
+                group_id BLOB NOT NULL
+                    CHECK(length(group_id) BETWEEN 1 AND 256),
+                peer_identity BLOB NOT NULL
+                    CHECK(length(peer_identity) BETWEEN 1 AND 512),
+                new_signing_public_key BLOB NOT NULL
+                    CHECK(length(new_signing_public_key) = 32),
+                generation BLOB NOT NULL
+                    CHECK(length(generation) = 8),
+                acknowledgement_created INTEGER NOT NULL DEFAULT 0
+                    CHECK(acknowledgement_created IN (0, 1)),
+                acknowledgement_operation_id BLOB UNIQUE,
+                acknowledgement_request_commitment BLOB,
+                CHECK(
+                    (acknowledgement_created = 0
+                        AND acknowledgement_operation_id IS NULL
+                        AND acknowledgement_request_commitment IS NULL) OR
+                    (acknowledgement_created = 1
+                        AND acknowledgement_operation_id IS NOT NULL
+                        AND length(acknowledgement_operation_id) = 16
+                        AND acknowledgement_request_commitment IS NOT NULL
+                        AND length(acknowledgement_request_commitment) = 32)
+                )
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS sirm_mls_peer_credential_ack_one_pending_group
+                ON sirm_mls_peer_credential_acknowledgements(group_id)
+                WHERE acknowledgement_created = 0;
 
             CREATE TRIGGER IF NOT EXISTS sirm_mls_control_operation_id_unique
             BEFORE INSERT ON {TABLE}
@@ -382,6 +436,338 @@ pub(crate) fn has_pending(connection: &Connection) -> Result<bool> {
         .optional()
         .map(|value| value.is_some())
         .map_err(MlsClientError::new)
+}
+
+/// Record that merging an authenticated Commit changed the peer's
+/// signing public key. The recipient must queue its acknowledgement before
+/// any further group-state transition is allowed.
+pub(crate) fn insert_peer_credential_acknowledgement(
+    connection: &Connection,
+    control_operation_id: OperationId,
+    group_id: &[u8],
+    peer_identity: &[u8],
+    new_signing_public_key: &[u8],
+    generation: u64,
+) -> Result<()> {
+    if group_id.is_empty() || group_id.len() > 256 {
+        return Err(MlsClientError::new(
+            "peer credential acknowledgement group ID must contain 1..=256 bytes",
+        ));
+    }
+    if peer_identity.is_empty() || peer_identity.len() > 512 {
+        return Err(MlsClientError::new(
+            "peer credential acknowledgement identity must contain 1..=512 bytes",
+        ));
+    }
+    if new_signing_public_key.len() != 32 {
+        return Err(MlsClientError::new(
+            "peer credential acknowledgement signing key must contain exactly 32 bytes",
+        ));
+    }
+    connection
+        .execute(
+            "INSERT INTO sirm_mls_peer_credential_acknowledgements (
+                control_operation_id, group_id, peer_identity,
+                new_signing_public_key, generation, acknowledgement_created
+             ) VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+            params![
+                control_operation_id.as_bytes().as_slice(),
+                group_id,
+                peer_identity,
+                new_signing_public_key,
+                generation.to_be_bytes().as_slice(),
+            ],
+        )
+        .map_err(|error| {
+            MlsClientError::new(format!(
+                "could not persist peer credential acknowledgement obligation: {error}"
+            ))
+        })?;
+    Ok(())
+}
+
+pub(crate) fn has_pending_peer_credential_acknowledgement(connection: &Connection) -> Result<bool> {
+    // The obligation remains pending until the exact acknowledgement ciphertext
+    // has an accepted relay receipt in the application-message outbox. Merely
+    // creating and persisting the ciphertext is not enough to unlock MLS state.
+    connection
+        .query_row(
+            "SELECT 1
+             FROM sirm_mls_peer_credential_acknowledgements AS acknowledgement
+             LEFT JOIN sirm_mls_operations AS operation
+               ON operation.operation_id = acknowledgement.acknowledgement_operation_id
+             WHERE acknowledgement.acknowledgement_created = 0
+                OR (
+                    acknowledgement.acknowledgement_created = 1
+                    AND (
+                        operation.operation_id IS NULL
+                        OR operation.operation_kind != 2
+                        OR operation.completed != 1
+                        OR operation.relay_receipt_sequence IS NULL
+                        OR acknowledgement.acknowledgement_request_commitment IS NULL
+                        OR operation.request_commitment != acknowledgement.acknowledgement_request_commitment
+                    )
+                )
+             LIMIT 1",
+            [],
+            |_| Ok(()),
+        )
+        .optional()
+        .map(|value| value.is_some())
+        .map_err(MlsClientError::new)
+}
+
+/// Find the pending recipient-side acknowledgement obligation for the exact
+/// group and updated peer pin.
+pub(crate) fn get_pending_peer_credential_acknowledgement(
+    connection: &Connection,
+    group_id: &[u8],
+    peer_identity: &[u8],
+    new_signing_public_key: &[u8],
+) -> Result<Option<PeerCredentialAcknowledgement>> {
+    let raw = connection
+        .query_row(
+            "SELECT control_operation_id, group_id, peer_identity,
+                    new_signing_public_key, generation,
+                    acknowledgement_operation_id, acknowledgement_request_commitment
+             FROM sirm_mls_peer_credential_acknowledgements
+             WHERE acknowledgement_created = 0
+               AND group_id = ?1
+               AND peer_identity = ?2
+               AND new_signing_public_key = ?3",
+            params![group_id, peer_identity, new_signing_public_key],
+            |row| {
+                Ok(RawPeerCredentialAcknowledgement {
+                    control_operation_id: row.get(0)?,
+                    group_id: row.get(1)?,
+                    peer_identity: row.get(2)?,
+                    signing_public_key: row.get(3)?,
+                    generation: row.get(4)?,
+                    acknowledgement_operation_id: row.get(5)?,
+                    acknowledgement_request_commitment: row.get(6)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(MlsClientError::new)?;
+    raw.map(decode_peer_credential_acknowledgement).transpose()
+}
+
+/// Find an already queued acknowledgement so a restart retry returns the
+/// exact ciphertext rather than creating another sender-ratchet transition.
+pub(crate) fn get_peer_credential_acknowledgement_by_operation_id(
+    connection: &Connection,
+    acknowledgement_operation_id: OperationId,
+) -> Result<Option<PeerCredentialAcknowledgement>> {
+    let raw = connection
+        .query_row(
+            "SELECT control_operation_id, group_id, peer_identity,
+                    new_signing_public_key, generation,
+                    acknowledgement_operation_id, acknowledgement_request_commitment
+             FROM sirm_mls_peer_credential_acknowledgements
+             WHERE acknowledgement_created = 1
+               AND acknowledgement_operation_id = ?1",
+            params![acknowledgement_operation_id.as_bytes().as_slice()],
+            |row| {
+                Ok(RawPeerCredentialAcknowledgement {
+                    control_operation_id: row.get(0)?,
+                    group_id: row.get(1)?,
+                    peer_identity: row.get(2)?,
+                    signing_public_key: row.get(3)?,
+                    generation: row.get(4)?,
+                    acknowledgement_operation_id: row.get(5)?,
+                    acknowledgement_request_commitment: row.get(6)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(MlsClientError::new)?;
+    raw.map(decode_peer_credential_acknowledgement).transpose()
+}
+
+fn decode_peer_credential_acknowledgement(
+    raw: RawPeerCredentialAcknowledgement,
+) -> Result<PeerCredentialAcknowledgement> {
+    let RawPeerCredentialAcknowledgement {
+        control_operation_id,
+        group_id,
+        peer_identity,
+        signing_public_key,
+        generation,
+        acknowledgement_operation_id,
+        acknowledgement_request_commitment,
+    } = raw;
+    let control_operation_id: [u8; 16] = control_operation_id.try_into().map_err(|_| {
+        MlsClientError::new("peer acknowledgement control operation ID is malformed")
+    })?;
+    if group_id.is_empty() || group_id.len() > 256 {
+        return Err(MlsClientError::new(
+            "peer acknowledgement group ID is malformed",
+        ));
+    }
+    if peer_identity.is_empty() || peer_identity.len() > 512 {
+        return Err(MlsClientError::new(
+            "peer acknowledgement identity is malformed",
+        ));
+    }
+    let new_signing_public_key: [u8; 32] = signing_public_key
+        .try_into()
+        .map_err(|_| MlsClientError::new("peer acknowledgement signing key is malformed"))?;
+    let generation: [u8; 8] = generation
+        .try_into()
+        .map_err(|_| MlsClientError::new("peer acknowledgement generation is malformed"))?;
+    let acknowledgement_operation_id = acknowledgement_operation_id
+        .map(|bytes| {
+            let bytes: [u8; 16] = bytes.try_into().map_err(|_| {
+                MlsClientError::new("peer acknowledgement operation ID is malformed")
+            })?;
+            Ok(OperationId::from_bytes(bytes))
+        })
+        .transpose()?;
+    let acknowledgement_request_commitment = acknowledgement_request_commitment
+        .map(|bytes| {
+            bytes.try_into().map_err(|_| {
+                MlsClientError::new("peer acknowledgement request commitment is malformed")
+            })
+        })
+        .transpose()?;
+    if acknowledgement_operation_id.is_some() != acknowledgement_request_commitment.is_some() {
+        return Err(MlsClientError::new(
+            "peer acknowledgement operation identity and request commitment are inconsistent",
+        ));
+    }
+    Ok(PeerCredentialAcknowledgement {
+        control_operation_id: OperationId::from_bytes(control_operation_id),
+        group_id,
+        peer_identity,
+        new_signing_public_key,
+        generation: u64::from_be_bytes(generation),
+        acknowledgement_operation_id,
+        acknowledgement_request_commitment,
+    })
+}
+
+/// Allow exactly one stateful MLS operation while the peer acknowledgement is
+/// pending: create the encrypted acknowledgement itself.
+pub(crate) fn is_only_pending_peer_credential_acknowledgement(
+    connection: &Connection,
+    control_operation_id: OperationId,
+    acknowledgement_operation_id: OperationId,
+    request_commitment: [u8; 32],
+) -> Result<bool> {
+    if has_pending(connection)? {
+        return Ok(false);
+    }
+    let raw = connection
+        .query_row(
+            "SELECT acknowledgement_created, acknowledgement_operation_id,
+                    acknowledgement_request_commitment
+             FROM sirm_mls_peer_credential_acknowledgements
+             WHERE control_operation_id = ?1",
+            params![control_operation_id.as_bytes().as_slice()],
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, Option<Vec<u8>>>(1)?,
+                    row.get::<_, Option<Vec<u8>>>(2)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(MlsClientError::new)?;
+    let Some((created, stored_operation_id, stored_commitment)) = raw else {
+        return Ok(false);
+    };
+    match created {
+        0 => Ok(stored_operation_id.is_none() && stored_commitment.is_none()),
+        1 => {
+            let Some(stored_operation_id) = stored_operation_id else {
+                return Err(MlsClientError::new(
+                    "created peer acknowledgement has no operation ID",
+                ));
+            };
+            let Some(stored_commitment) = stored_commitment else {
+                return Err(MlsClientError::new(
+                    "created peer acknowledgement has no request commitment",
+                ));
+            };
+            let stored_operation_id: [u8; 16] = stored_operation_id.try_into().map_err(|_| {
+                MlsClientError::new("peer acknowledgement operation ID is malformed")
+            })?;
+            let stored_commitment: [u8; 32] = stored_commitment.try_into().map_err(|_| {
+                MlsClientError::new("peer acknowledgement request commitment is malformed")
+            })?;
+            if stored_operation_id != *acknowledgement_operation_id.as_bytes()
+                || stored_commitment != request_commitment
+            {
+                return Ok(false);
+            }
+            connection
+                .query_row(
+                    "SELECT 1 FROM sirm_mls_operations
+                     WHERE operation_id = ?1
+                       AND operation_kind = 2
+                       AND request_commitment = ?2
+                       AND completed = 0
+                       AND result IS NOT NULL",
+                    params![
+                        acknowledgement_operation_id.as_bytes().as_slice(),
+                        request_commitment.as_slice(),
+                    ],
+                    |_| Ok(()),
+                )
+                .optional()
+                .map(|value| value.is_some())
+                .map_err(MlsClientError::new)
+        }
+        _ => Err(MlsClientError::new(
+            "peer acknowledgement created flag is malformed",
+        )),
+    }
+}
+
+/// Atomically bind the acknowledgement outbox result to its own operation ID.
+pub(crate) fn mark_peer_credential_acknowledgement_created(
+    connection: &Connection,
+    control_operation_id: OperationId,
+    acknowledgement_operation_id: OperationId,
+    request_commitment: [u8; 32],
+) -> Result<()> {
+    let changed = connection
+        .execute(
+            "UPDATE sirm_mls_peer_credential_acknowledgements
+             SET acknowledgement_created = 1,
+                 acknowledgement_operation_id = ?2,
+                 acknowledgement_request_commitment = ?3
+             WHERE control_operation_id = ?1
+               AND acknowledgement_created = 0",
+            params![
+                control_operation_id.as_bytes().as_slice(),
+                acknowledgement_operation_id.as_bytes().as_slice(),
+                request_commitment.as_slice(),
+            ],
+        )
+        .map_err(MlsClientError::new)?;
+    if changed == 1 {
+        return Ok(());
+    }
+    match get_peer_credential_acknowledgement_by_operation_id(
+        connection,
+        acknowledgement_operation_id,
+    )? {
+        Some(record)
+            if record.control_operation_id == control_operation_id
+                && record.acknowledgement_request_commitment == Some(request_commitment) =>
+        {
+            Ok(())
+        }
+        Some(_) => Err(MlsClientError::new(
+            "peer credential acknowledgement operation ID is already bound to another update",
+        )),
+        None => Err(MlsClientError::new(
+            "peer credential acknowledgement obligation is no longer pending",
+        )),
+    }
 }
 
 fn reject_operation_id_reuse(

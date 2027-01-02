@@ -891,7 +891,16 @@ fn existing_profile_initializes_all_operation_registries_without_rebuilding_ledg
                  DROP TRIGGER IF EXISTS sirm_mls_key_package_control_operation_id_unique;
                  DROP TRIGGER IF EXISTS sirm_mls_welcome_control_operation_id_unique;
                  DROP TRIGGER IF EXISTS sirm_mls_group_invitation_control_operation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_credential_rotation_operation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_application_credential_rotation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_key_package_credential_rotation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_welcome_credential_rotation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_group_invitation_credential_rotation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_control_credential_rotation_id_unique;
                  DROP INDEX IF EXISTS sirm_mls_control_one_pending;
+                 DROP INDEX IF EXISTS sirm_mls_peer_credential_ack_one_pending_group;
+                 DROP TABLE IF EXISTS sirm_mls_peer_credential_acknowledgements;
+                 DROP TABLE IF EXISTS sirm_mls_credential_rotation_operations;
                  DROP TABLE IF EXISTS sirm_mls_control_operations;
                  DROP INDEX IF EXISTS sirm_mls_welcome_pending_key_package;
                  DROP TABLE IF EXISTS sirm_mls_group_invitation_operations;
@@ -943,11 +952,20 @@ fn existing_profile_initializes_all_operation_registries_without_rebuilding_ledg
         "sirm_mls_welcome_group_invitation_id_unique",
         "sirm_mls_control_operations",
         "sirm_mls_control_one_pending",
+        "sirm_mls_peer_credential_acknowledgements",
+        "sirm_mls_peer_credential_ack_one_pending_group",
         "sirm_mls_control_operation_id_unique",
         "sirm_mls_application_control_operation_id_unique",
         "sirm_mls_key_package_control_operation_id_unique",
         "sirm_mls_welcome_control_operation_id_unique",
         "sirm_mls_group_invitation_control_operation_id_unique",
+        "sirm_mls_credential_rotation_operations",
+        "sirm_mls_credential_rotation_operation_id_unique",
+        "sirm_mls_application_credential_rotation_id_unique",
+        "sirm_mls_key_package_credential_rotation_id_unique",
+        "sirm_mls_welcome_credential_rotation_id_unique",
+        "sirm_mls_group_invitation_credential_rotation_id_unique",
+        "sirm_mls_control_credential_rotation_id_unique",
     ] {
         let exists = connection
             .query_row(

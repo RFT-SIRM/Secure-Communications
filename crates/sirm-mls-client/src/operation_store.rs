@@ -141,6 +141,20 @@ fn update_length_prefixed(digest: &mut Sha256, bytes: &[u8]) {
     digest.update(bytes);
 }
 
+/// True while an application-message result still has an external
+/// acknowledgement outstanding. Rotation is blocked until the outbox is clear.
+pub(crate) fn has_pending(connection: &Connection) -> Result<bool> {
+    connection
+        .query_row(
+            &format!("SELECT 1 FROM {TABLE} WHERE completed = 0 LIMIT 1"),
+            [],
+            |_| Ok(()),
+        )
+        .optional()
+        .map(|value| value.is_some())
+        .map_err(MlsClientError::new)
+}
+
 pub(crate) fn get(
     connection: &Connection,
     operation_id: OperationId,
