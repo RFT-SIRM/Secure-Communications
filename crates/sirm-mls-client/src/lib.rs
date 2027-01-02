@@ -942,6 +942,11 @@ impl MlsClient<SqliteMlsProvider> {
             welcome_store::get(connection, operation_id)?
                 .ok_or_else(|| MlsClientError::new("Welcome operation is not in the journal"))
         })?;
+        if record.generation > self.provider.state_generation()? {
+            return Err(MlsClientError::new(
+                "Welcome operation generation is ahead of the profile generation",
+            ));
+        }
         match record.state {
             welcome_store::WelcomeOperationState::Completed => {
                 return if self.group.is_some() {
