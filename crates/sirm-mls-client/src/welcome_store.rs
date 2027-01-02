@@ -382,6 +382,22 @@ fn mark_terminal(
     Ok(())
 }
 
+pub(crate) fn has_pending(connection: &Connection) -> Result<bool> {
+    connection
+        .query_row(
+            &format!(
+                "SELECT 1 FROM {TABLE}
+                 WHERE operation_state IN (0, 1)
+                 LIMIT 1"
+            ),
+            [],
+            |_| Ok(()),
+        )
+        .optional()
+        .map(|value| value.is_some())
+        .map_err(MlsClientError::new)
+}
+
 pub(crate) fn reject_application_operation_id_reuse(
     connection: &Connection,
     operation_id: OperationId,
