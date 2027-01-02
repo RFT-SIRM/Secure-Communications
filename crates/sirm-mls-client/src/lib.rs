@@ -1161,9 +1161,9 @@ impl MlsClient<SqliteMlsProvider> {
             let outcome = if record.state.is_terminal() {
                 OperationOutcome::AlreadyCompleted
             } else {
-                let review = serde_json::from_slice(record.review.as_deref().ok_or_else(
-                    || MlsClientError::new("pending control operation has no review summary"),
-                )?)
+                let review = serde_json::from_slice(record.review.as_deref().ok_or_else(|| {
+                    MlsClientError::new("pending control operation has no review summary")
+                })?)
                 .map_err(MlsClientError::new)?;
                 OperationOutcome::Pending(review)
             };
@@ -1339,9 +1339,9 @@ impl MlsClient<SqliteMlsProvider> {
             if record.state.is_terminal() {
                 return Ok(OperationOutcome::AlreadyCompleted);
             }
-            let review = serde_json::from_slice(record.review.as_deref().ok_or_else(
-                || MlsClientError::new("pending control operation has no review summary"),
-            )?)
+            let review = serde_json::from_slice(record.review.as_deref().ok_or_else(|| {
+                MlsClientError::new("pending control operation has no review summary")
+            })?)
             .map_err(MlsClientError::new)?;
             Ok(OperationOutcome::Pending(review))
         })
