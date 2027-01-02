@@ -1127,6 +1127,10 @@ impl MlsClient<SqliteMlsProvider> {
             .unchecked_transaction()
             .map_err(MlsClientError::new)?;
 
+        key_package_store::reject_application_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
         if let Some(record) = operation_store::get(connection.as_ref(), operation_id)? {
             self.validate_operation_generation(&record)?;
             if record.kind != kind || record.request_commitment != request_commitment {
