@@ -3261,10 +3261,7 @@ mod tests {
 
         const RELAY_RECEIPT_SEQUENCE: u64 = 17;
         alice
-            .mark_signing_credential_rotation_delivered(
-                rotation_id,
-                RELAY_RECEIPT_SEQUENCE,
-            )
+            .mark_signing_credential_rotation_delivered(rotation_id, RELAY_RECEIPT_SEQUENCE)
             .expect("record relay acceptance and retire old signer");
         assert!(
             SignatureKeyPair::read(
@@ -3285,10 +3282,7 @@ mod tests {
             "new active signing private key must remain in profile storage"
         );
         alice
-            .mark_signing_credential_rotation_delivered(
-                rotation_id,
-                RELAY_RECEIPT_SEQUENCE,
-            )
+            .mark_signing_credential_rotation_delivered(rotation_id, RELAY_RECEIPT_SEQUENCE)
             .expect("repeat the same delivery acknowledgement");
         assert!(
             alice
