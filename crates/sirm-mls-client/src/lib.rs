@@ -3206,6 +3206,34 @@ fn validate_identity_label(identity: &[u8]) -> Result<()> {
     Ok(())
 }
 
+fn encode_signing_credential_rotation_ack(
+    operation_id: OperationId,
+    group_id: &[u8],
+    new_signing_public_key: &[u8],
+) -> Result<Vec<u8>> {
+    const DOMAIN: &[u8] =
+        b"RFT-SIRM/Secure-Communications/MLS-signing-credential-rotation-ack/v1\\0";
+    if group_id.is_empty() || group_id.len() > 256 {
+        return Err(MlsClientError::new(
+            "credential-rotation acknowledgement group ID must contain 1..=256 bytes",
+        ));
+    }
+    if new_signing_public_key.len() != 32 {
+        return Err(MlsClientError::new(
+            "credential-rotation acknowledgement signing key must contain exactly 32 bytes",
+        ));
+    }
+    let group_id_len = u16::try_from(group_id.len())
+        .map_err(|_| MlsClientError::new("credential-rotation acknowledgement group ID is too long"))?;
+    let mut payload = Vec::with_capacity(DOMAIN.len() + 16 + 2 + group_id.len() + 32);
+    payload.extend_from_slice(DOMAIN);
+    payload.extend_from_slice(operation_id.as_bytes());
+    payload.extend_from_slice(&group_id_len.to_be_bytes());
+    payload.extend_from_slice(group_id);
+    payload.extend_from_slice(new_signing_public_key);
+    Ok(payload)
+}
+
 fn validate_wire_size(bytes: &[u8]) -> Result<()> {
     if bytes.is_empty() {
         return Err(MlsClientError::new("MLS wire message must not be empty"));
