@@ -759,7 +759,7 @@ fn idempotent_mls_operations_persist_results_and_acknowledgement_order() {
 fn idempotent_key_package_is_recovered_and_tombstoned_when_welcome_consumes_it() {
     let alice_directory = TestDirectory::new();
     let bob_directory = TestDirectory::new();
-    let alice =
+    let mut alice =
         open_profile(&alice_directory, b"alice-kp-idempotency").expect("create Alice profile");
     let mut bob = open_profile(&bob_directory, b"bob-kp-idempotency").expect("create Bob profile");
 
