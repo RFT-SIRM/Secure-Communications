@@ -947,12 +947,7 @@ impl MlsClient<SqliteMlsProvider> {
         let group_id = group_id_object
             .tls_serialize_detached()
             .map_err(MlsClientError::new)?;
-        let old_signing_public_key = self.signature_keys.to_public_vec();
-        let request_commitment = credential_rotation_store::request_commitment(
-            &self.identity,
-            &group_id,
-            &old_signing_public_key,
-        );
+        let current_signing_public_key = self.signature_keys.to_public_vec();
         let connection = self
             .transaction_connection
             .clone()
@@ -962,9 +957,14 @@ impl MlsClient<SqliteMlsProvider> {
             .map_err(MlsClientError::new)?;
 
         if let Some(record) = credential_rotation_store::get(connection.as_ref(), operation_id)? {
-            if record.request_commitment != request_commitment {
+            let retry_commitment = credential_rotation_store::request_commitment(
+                &self.identity,
+                &group_id,
+                &record.old_signing_public_key,
+            );
+            if record.request_commitment != retry_commitment {
                 return Err(MlsClientError::new(
-                    "credential-rotation operation ID was reused for a different profile, group, or signing key",
+                    "credential-rotation operation ID was reused for a different profile or group",
                 ));
             }
             self.validate_credential_rotation_record(&record)?;
@@ -1000,6 +1000,13 @@ impl MlsClient<SqliteMlsProvider> {
                 "another MLS outbox, Welcome, or control review is pending; resolve it before rotating the signing credential",
             ));
         }
+
+        let old_signing_public_key = current_signing_public_key;
+        let request_commitment = credential_rotation_store::request_commitment(
+            &self.identity,
+            &group_id,
+            &old_signing_public_key,
+        );
 
         // Every operation registry enforces profile-wide ID uniqueness. The
         // SQL triggers in credential_rotation_store provide the inverse guard.
@@ -1095,18 +1102,19 @@ impl MlsClient<SqliteMlsProvider> {
         })();
 
         match operation_result {
-            Ok(commit) => match transaction.commit() {
-                Ok(()) => {
-                    let credential_pin =
-                        MlsCredentialPin::new(&self.identity, &new_signing_public_key)?;
-                    self.group = Some(group);
-                    self.signature_keys = new_signature_keys;
-                    self.credential = new_credential;
-                    Ok(OperationOutcome::Pending(MlsSigningCredentialRotation {
-                        commit,
-                        credential_pin,
-                    }))
-                }
+            Ok(commit) => {
+                let credential_pin =
+                    MlsCredentialPin::new(&self.identity, &new_signing_public_key)?;
+                match transaction.commit() {
+                    Ok(()) => {
+                        self.group = Some(group);
+                        self.signature_keys = new_signature_keys;
+                        self.credential = new_credential;
+                        Ok(OperationOutcome::Pending(MlsSigningCredentialRotation {
+                            commit,
+                            credential_pin,
+                        }))
+                    }
                 Err(commit_error) => {
                     let commit_error = MlsClientError::new(commit_error);
                     let restore_group = self.restore_group(&group_id_object);
@@ -1124,7 +1132,7 @@ impl MlsClient<SqliteMlsProvider> {
                         ))),
                     }
                 }
-            },
+            }
             Err(operation_error) => {
                 let rollback_result = transaction.rollback();
                 let restore_group = self.restore_group(&group_id_object);
