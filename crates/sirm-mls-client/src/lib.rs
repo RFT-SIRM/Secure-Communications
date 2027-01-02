@@ -948,7 +948,7 @@ impl MlsClient<SqliteMlsProvider> {
         operation_id: OperationId,
         interrupt_after_staging: bool,
     ) -> Result<()> {
-        let record = self.with_operation_ledger_transaction(|connection| {
+        let mut record = self.with_operation_ledger_transaction(|connection| {
             welcome_store::get(connection, operation_id)?
                 .ok_or_else(|| MlsClientError::new("Welcome operation is not in the journal"))
         })?;
@@ -993,10 +993,12 @@ impl MlsClient<SqliteMlsProvider> {
             .inviter_signature_public_key
             .as_ref()
             .ok_or_else(|| MlsClientError::new("pending inviter signing-key pin is missing"))?;
-        let bundle_bytes = record
-            .key_package_bundle
-            .as_deref()
-            .ok_or_else(|| MlsClientError::new("pending KeyPackage recovery material is missing"))?;
+        let bundle_bytes = Zeroizing::new(
+            record
+                .key_package_bundle
+                .take()
+                .ok_or_else(|| MlsClientError::new("pending KeyPackage recovery material is missing"))?,
+        );
 
         let welcome_message =
             MlsMessageIn::tls_deserialize_exact(welcome_bytes).map_err(MlsClientError::new)?;
@@ -1019,7 +1021,7 @@ impl MlsClient<SqliteMlsProvider> {
             })?;
 
         let recovery_bundle: openmls::key_packages::KeyPackageBundle =
-            serde_json::from_slice(bundle_bytes).map_err(MlsClientError::new)?;
+            serde_json::from_slice(bundle_bytes.as_slice()).map_err(MlsClientError::new)?;
         let recovered_ref = recovery_bundle
             .key_package()
             .hash_ref(self.provider.crypto())
@@ -1052,7 +1054,7 @@ impl MlsClient<SqliteMlsProvider> {
                 })?;
                 let existing_bytes =
                     Zeroizing::new(serde_json::to_vec(&existing_bundle).map_err(MlsClientError::new)?);
-                if existing_bytes.as_slice() != bundle_bytes {
+                if existing_bytes.as_slice() != bundle_bytes.as_slice() {
                     return Err(MlsClientError::new(
                         "live KeyPackageBundle differs from the prepared Welcome recovery copy",
                     ));
