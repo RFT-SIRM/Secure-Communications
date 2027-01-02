@@ -15,6 +15,7 @@ use rusqlite::Connection;
 use zeroize::Zeroizing;
 
 pub mod anchor;
+mod control_operation_store;
 mod group_invitation_store;
 mod key_package_store;
 mod operation_store;
