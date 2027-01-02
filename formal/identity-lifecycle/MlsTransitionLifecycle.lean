@@ -53,6 +53,7 @@ def ApplicationAcknowledgementRequired : OperationKind → Prop
 def OutboundDeliveryReceiptRequired : OperationKind → Prop
   | .outboundApplicationMessage => True
   | .groupInvitationCreation => True
+  | .credentialOrProfileKeyChange => True
   | _ => False
 
 /-- An incoming Proposal or Commit remains pending until explicit application review. -/
@@ -206,6 +207,9 @@ noncomputable def retryDisposition
                             if state.relayDeliveryAcknowledged then .resumePending
                             else .returnPublishedResult
                           else if journal.kind = .groupInvitationCreation then
+                            if state.relayDeliveryAcknowledged then .resumePending
+                            else .returnPublishedResult
+                          else if journal.kind = .credentialOrProfileKeyChange then
                             if state.relayDeliveryAcknowledged then .resumePending
                             else .returnPublishedResult
                           else if journal.kind = .inboundControlMessageReview then
@@ -438,7 +442,8 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (isPublished : state.phase = .published)
       (isOutbound :
         entry.kind = .outboundApplicationMessage ∨
-        entry.kind = .groupInvitationCreation)
+        entry.kind = .groupInvitationCreation ∨
+        entry.kind = .credentialOrProfileKeyChange)
       (anchorIsAvailable : state.anchorAvailable = true)
       (journalMatches : state.journal = some entry)
       (profileMatches : entry.profileCommitment = state.profileCommitment)
@@ -843,6 +848,17 @@ theorem group_invitation_completion_requires_delivery_receipt
     (entry : TransitionJournal)
     (journalMatches : state.journal = some entry)
     (isGroupInvitation : entry.kind = .groupInvitationCreation)
+    (isComplete : next.phase = .ready) :
+    state.relayDeliveryAcknowledged = true := by
+  cases step <;> simp_all [OutboundDeliveryReceiptRequired]
+
+theorem credential_rotation_completion_requires_delivery_receipt
+    (state next : ProfileState)
+    (step : TransitionStep state next)
+    (stateWasPublished : state.phase = .published)
+    (entry : TransitionJournal)
+    (journalMatches : state.journal = some entry)
+    (isCredentialChange : entry.kind = .credentialOrProfileKeyChange)
     (isComplete : next.phase = .ready) :
     state.relayDeliveryAcknowledged = true := by
   cases step <;> simp_all [OutboundDeliveryReceiptRequired]
