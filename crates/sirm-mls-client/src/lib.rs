@@ -953,7 +953,13 @@ impl MlsClient<SqliteMlsProvider> {
         // Copy the active group ID and sole peer pin in a bounded borrow
         // scope. No iterator or member reference may survive into the write
         // transaction below, which replaces the in-memory group state.
-        let (group_id_object, group_id, peer_identity, peer_signing_public_key, has_pending_proposals) = {
+        let (
+            group_id_object,
+            group_id,
+            peer_identity,
+            peer_signing_public_key,
+            has_pending_proposals,
+        ) = {
             let group = self.group.as_ref().ok_or_else(|| {
                 MlsClientError::new("signing-credential rotation requires an active MLS group")
             })?;
@@ -3711,17 +3717,11 @@ mod tests {
 
     #[test]
     fn signing_credential_rotation_rejects_pending_proposals_without_consuming_them() {
-        let (
-            _alice_directory,
-            _bob_directory,
-            mut alice,
-            _bob,
-            _alice_pin,
-            bob_pin,
-        ) = create_persistent_two_member_group(
-            b"alice-rotation-pending-proposal",
-            b"bob-rotation-pending-proposal",
-        );
+        let (_alice_directory, _bob_directory, mut alice, _bob, _alice_pin, bob_pin) =
+            create_persistent_two_member_group(
+                b"alice-rotation-pending-proposal",
+                b"bob-rotation-pending-proposal",
+            );
         let bob_leaf_index = alice
             .group
             .as_ref()
@@ -3775,7 +3775,9 @@ mod tests {
             "a rejected rotation must not advance the profile generation"
         );
         assert_eq!(
-            alice.credential_pin().expect("active signing pin after rejection"),
+            alice
+                .credential_pin()
+                .expect("active signing pin after rejection"),
             active_pin_before,
             "a rejected rotation must preserve the active signing credential"
         );
