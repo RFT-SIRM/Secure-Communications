@@ -1222,11 +1222,7 @@ impl MlsClient<SqliteMlsProvider> {
                 CIPHERSUITE.signature_algorithm(),
             )
             .map_err(MlsClientError::new)?;
-            credential_rotation_store::mark_delivered(
-                connection,
-                operation_id,
-                relay_sequence,
-            )?;
+            credential_rotation_store::mark_delivered(connection, operation_id, relay_sequence)?;
             advance_profile_generation(connection)?;
             Ok(())
         })
