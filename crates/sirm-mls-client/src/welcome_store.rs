@@ -292,7 +292,7 @@ pub(crate) fn insert_prepared(
                 key_package_ref,
                 welcome_bytes,
                 inviter.identity(),
-                inviter.signature_public_key().as_slice(),
+                inviter.signature_public_key(),
                 key_package_bundle,
                 generation.to_be_bytes().as_slice(),
             ],
