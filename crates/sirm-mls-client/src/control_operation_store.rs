@@ -76,7 +76,7 @@ impl ControlOperationState {
 }
 
 /// The exact OpenMLS object retained for explicit authorization.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) enum StoredControlPayload {
     Proposal(openmls::prelude::QueuedProposal),
     Commit(openmls::prelude::StagedCommit),
