@@ -1114,6 +1114,10 @@ impl MlsClient<SqliteMlsProvider> {
                 "another Welcome acceptance is already pending for this profile",
             ));
         }
+        group_creation_store::reject_welcome_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
         if operation_store::get(connection.as_ref(), operation_id)?.is_some()
             || key_package_store::get(connection.as_ref(), operation_id)?.is_some()
         {
@@ -1510,6 +1514,10 @@ impl MlsClient<SqliteMlsProvider> {
         }
 
         welcome_store::reject_key_package_operation_id_reuse(connection.as_ref(), operation_id)?;
+        group_creation_store::reject_key_package_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
         if operation_store::get(connection.as_ref(), operation_id)?.is_some() {
             return Err(MlsClientError::new(
                 "MLS operation ID is already used by an application-message operation",
@@ -1840,6 +1848,10 @@ impl MlsClient<SqliteMlsProvider> {
             operation_id,
         )?;
         welcome_store::reject_application_operation_id_reuse(connection.as_ref(), operation_id)?;
+        group_creation_store::reject_application_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
         if let Some(record) = operation_store::get(connection.as_ref(), operation_id)? {
             self.validate_operation_generation(&record)?;
             if record.kind != kind || record.request_commitment != request_commitment {
