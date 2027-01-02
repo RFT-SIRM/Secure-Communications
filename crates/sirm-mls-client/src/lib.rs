@@ -496,6 +496,11 @@ where
         expected_peer: &MlsCredentialPin,
     ) -> Result<Invitation> {
         if let Some(connection) = self.transaction_connection.as_ref() {
+            if credential_rotation_store::has_pending(connection.as_ref())? {
+                return Err(MlsClientError::new(
+                    "an MLS signing-credential rotation is pending; acknowledge it before creating another group",
+                ));
+            }
             if group_invitation_store::has_pending(connection.as_ref())? {
                 return Err(MlsClientError::new(
                     "a durable group invitation is pending; recover or acknowledge it before using the legacy group-creation API",
@@ -777,6 +782,11 @@ where
         let Some(connection) = self.transaction_connection.clone() else {
             return operation();
         };
+        if credential_rotation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "an MLS signing-credential rotation is pending; recover or acknowledge its Commit before changing profile state",
+            ));
+        }
         let transaction = connection
             .unchecked_transaction()
             .map_err(MlsClientError::new)?;
@@ -815,6 +825,11 @@ where
                 .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?;
             return operation(group, &self.provider, &self.signature_keys);
         };
+        if credential_rotation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "an MLS signing-credential rotation is pending; recover or acknowledge its Commit before advancing group state",
+            ));
+        }
         if group_invitation_store::has_pending(connection.as_ref())? {
             return Err(MlsClientError::new(
                 "a group invitation is pending; recover or acknowledge it before advancing MLS group state",
@@ -965,6 +980,16 @@ impl MlsClient<SqliteMlsProvider> {
         if credential_rotation_store::has_pending(connection.as_ref())? {
             return Err(MlsClientError::new(
                 "another signing-credential rotation is pending; recover or acknowledge it before starting a new rotation",
+            ));
+        }
+        if key_package_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "an unconsumed one-time KeyPackage is pending; consume or retire it before rotating the signing credential",
+            ));
+        }
+        if operation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "an application-message outbox operation is pending; acknowledge it before rotating the signing credential",
             ));
         }
         if group_invitation_store::has_pending(connection.as_ref())?
@@ -1298,6 +1323,11 @@ impl MlsClient<SqliteMlsProvider> {
             return Ok(outcome);
         }
 
+        if credential_rotation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "an MLS signing-credential rotation is pending; acknowledge it before starting another group",
+            ));
+        }
         if welcome_store::has_pending(connection.as_ref())? {
             return Err(MlsClientError::new(
                 "a durable Welcome acceptance is pending; recover it before starting a new group",
@@ -1526,6 +1556,11 @@ impl MlsClient<SqliteMlsProvider> {
             return Ok(outcome);
         }
 
+        if credential_rotation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "an MLS signing-credential rotation is pending; recover or acknowledge its Commit before processing control messages",
+            ));
+        }
         if control_operation_store::has_pending(connection.as_ref())? {
             return Err(MlsClientError::new(
                 "another MLS control message is awaiting review for this group",
@@ -2397,6 +2432,11 @@ impl MlsClient<SqliteMlsProvider> {
             .unchecked_transaction()
             .map_err(MlsClientError::new)?;
 
+        if credential_rotation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "an MLS signing-credential rotation is pending; acknowledge it before creating another KeyPackage",
+            ));
+        }
         if let Some(record) = key_package_store::get(connection.as_ref(), operation_id)? {
             if record.request_commitment != request_commitment {
                 return Err(MlsClientError::new(
@@ -2753,6 +2793,11 @@ impl MlsClient<SqliteMlsProvider> {
         let transaction = connection
             .unchecked_transaction()
             .map_err(MlsClientError::new)?;
+        if credential_rotation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "an MLS signing-credential rotation is pending; recover or acknowledge its Commit before creating another group transition",
+            ));
+        }
         if group_invitation_store::has_pending(connection.as_ref())? {
             return Err(MlsClientError::new(
                 "a group invitation is pending; recover or acknowledge it before advancing MLS group state",
