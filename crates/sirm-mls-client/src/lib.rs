@@ -21,6 +21,7 @@ mod credential_rotation_store;
 mod group_invitation_store;
 mod key_package_store;
 mod operation_store;
+mod peer_credential_ack_store;
 pub mod operations;
 pub mod relay;
 pub mod storage;
