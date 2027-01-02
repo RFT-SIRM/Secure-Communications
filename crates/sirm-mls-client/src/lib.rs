@@ -368,6 +368,11 @@ where
                     "a durable group invitation is pending; recover or acknowledge it before using the legacy group-creation API",
                 ));
             }
+            if welcome_store::has_pending(connection.as_ref())? {
+                return Err(MlsClientError::new(
+                    "a durable Welcome acceptance is pending; recover it before starting a new group",
+                ));
+            }
         }
         if self.group.is_some() {
             return Err(MlsClientError::new(
@@ -462,6 +467,11 @@ where
             if welcome_store::has_pending(connection.as_ref())? {
                 return Err(MlsClientError::new(
                     "a durable Welcome acceptance is pending; recover it before using the legacy join API",
+                ));
+            }
+            if group_invitation_store::has_pending(connection.as_ref())? {
+                return Err(MlsClientError::new(
+                    "a durable group invitation is pending; recover or acknowledge it before accepting a Welcome",
                 ));
             }
         }
@@ -792,6 +802,11 @@ impl MlsClient<SqliteMlsProvider> {
             return Ok(outcome);
         }
 
+        if welcome_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "a durable Welcome acceptance is pending; recover it before starting a new group",
+            ));
+        }
         if self.group.is_some() {
             return Err(MlsClientError::new(
                 "client already belongs to an MLS group",
@@ -1091,6 +1106,11 @@ impl MlsClient<SqliteMlsProvider> {
         if welcome_store::has_pending(connection.as_ref())? {
             return Err(MlsClientError::new(
                 "another Welcome acceptance is already pending for this profile",
+            ));
+        }
+        if group_invitation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "a durable group invitation is pending; recover or acknowledge it before accepting a Welcome",
             ));
         }
         group_invitation_store::reject_welcome_operation_id_reuse(
