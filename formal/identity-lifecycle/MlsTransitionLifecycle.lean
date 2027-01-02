@@ -772,7 +772,7 @@ theorem unexpected_anchor_observation_stays_blocked
     (state next : ProfileState)
     (step : TransitionStep state next)
     (isRecoveryRequired : state.phase = .recoveryRequired)
-    (anchorWasUnavailable : state.anchorAvailable = false)
+    (_anchorWasUnavailable : state.anchorAvailable = false)
     (entry : TransitionJournal)
     (journalMatches : state.journal = some entry)
     (observedGeneration : Nat)
@@ -986,8 +986,19 @@ theorem matching_completed_retry_never_executes_again
   have ledgerIdsAreUnique' :
       (state.completedOperations.map (fun operation => operation.operationId)).Nodup := by
     simpa [CompletedOperationIdsUnique] using ledgerIdsAreUnique
+  have ledgerIdsAreUniqueForEntry :
+      (entry.operationId ::
+        remaining.map (fun operation => operation.operationId)).Nodup := by
+    simpa [ledgerStartsWithEntry] using ledgerIdsAreUnique'
+  have entryNotInRemaining :
+      entry.operationId ∉ remaining.map (fun operation => operation.operationId) :=
+    (List.nodup_cons.mp ledgerIdsAreUniqueForEntry).1
+  have remainingIdsAreUnique :
+      (remaining.map (fun operation => operation.operationId)).Nodup :=
+    (List.nodup_cons.mp ledgerIdsAreUniqueForEntry).2
   simp [retryDisposition, CompletedOperationIdsUnique, noJournal, isReady,
-    ledgerIsDurable, ledgerIdsAreUnique', ledgerStartsWithEntry, findCompletedOperation]
+    ledgerIsDurable, ledgerIdsAreUniqueForEntry, entryNotInRemaining,
+    remainingIdsAreUnique, ledgerStartsWithEntry, findCompletedOperation]
 
 theorem matching_prepared_welcome_retry_resumes_same_journal
     (state : ProfileState)
