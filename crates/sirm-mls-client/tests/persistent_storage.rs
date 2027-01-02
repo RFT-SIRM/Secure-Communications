@@ -749,6 +749,10 @@ fn idempotent_mls_operations_persist_results_and_acknowledgement_order() {
             .expect("completed outbound tombstone"),
         OperationOutcome::AlreadyCompleted
     );
+    assert!(
+        alice.create_key_package_idempotent(outbound_id).is_err(),
+        "one operation ID cannot be reused across application and KeyPackage operation kinds"
+    );
 }
 
 #[test]
