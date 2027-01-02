@@ -183,7 +183,7 @@ fn control_review_from_content(
     sender: &Sender,
     sender_pin: MlsCredentialPin,
     content: ProcessedMessageContent,
- ) -> Result<(
+) -> Result<(
     MlsControlMessageReview,
     control_operation_store::StoredControlPayload,
 )> {
