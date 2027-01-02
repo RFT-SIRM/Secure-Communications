@@ -1271,20 +1271,22 @@ impl MlsClient<SqliteMlsProvider> {
             self.persist_metadata(Some(&group))?;
             control_operation_store::insert_pending(
                 connection.as_ref(),
-                operation_id,
-                match review.kind {
-                    MlsControlMessageKind::Proposal => {
-                        control_operation_store::ControlOperationKind::Proposal
-                    }
-                    MlsControlMessageKind::Commit => {
-                        control_operation_store::ControlOperationKind::Commit
-                    }
+                control_operation_store::PendingControlOperation {
+                    operation_id,
+                    kind: match review.kind {
+                        MlsControlMessageKind::Proposal => {
+                            control_operation_store::ControlOperationKind::Proposal
+                        }
+                        MlsControlMessageKind::Commit => {
+                            control_operation_store::ControlOperationKind::Commit
+                        }
+                    },
+                    request_commitment,
+                    group_id: &group_id,
+                    payload: &encoded_payload,
+                    review: &encoded_review,
+                    generation,
                 },
-                request_commitment,
-                &group_id,
-                &encoded_payload,
-                &encoded_review,
-                generation,
             )?;
             Ok(review)
         })();
