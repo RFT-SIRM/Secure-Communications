@@ -1295,7 +1295,83 @@ impl MlsClient<SqliteMlsProvider> {
             &group_id,
             expected_rotated_peer.signature_public_key(),
         )?;
-        self.create_application_message_idempotent(acknowledgement_operation_id, &payload)
+        let request_commitment = operation_store::request_commitment(
+            &self.identity,
+            &group_id,
+            OperationKind::OutboundApplicationMessage,
+            None,
+            &payload,
+        );
+        let connection = self.transaction_connection.as_ref().ok_or_else(|| {
+            MlsClientError::new("persistent MLS peer-acknowledgement journal is unavailable")
+        })?;
+
+        if let Some(record) =
+            control_operation_store::get_peer_credential_acknowledgement_by_operation_id(
+                connection,
+                acknowledgement_operation_id,
+            )?
+        {
+            if record.group_id != group_id
+                || record.peer_identity != expected_rotated_peer.identity()
+                || record.new_signing_public_key.as_slice()
+                    != expected_rotated_peer.signature_public_key()
+                || record.acknowledgement_request_commitment != Some(request_commitment)
+            {
+                return Err(MlsClientError::new(
+                    "peer acknowledgement operation ID was reused for a different rotation, group, or peer pin",
+                ));
+            }
+            let operation = self.with_operation_ledger_transaction(|connection| {
+                operation_store::get(connection, acknowledgement_operation_id)?.ok_or_else(
+                    || {
+                        MlsClientError::new(
+                            "durable peer acknowledgement has no application-message outbox record",
+                        )
+                    },
+                )
+            })?;
+            if operation.kind != OperationKind::OutboundApplicationMessage
+                || operation.request_commitment != request_commitment
+                || operation.relay_delivery.is_some()
+            {
+                return Err(MlsClientError::new(
+                    "peer acknowledgement outbox record does not match its stored obligation",
+                ));
+            }
+            return if operation.completed {
+                Ok(OperationOutcome::AlreadyCompleted)
+            } else {
+                Ok(OperationOutcome::Pending(operation.result.ok_or_else(|| {
+                    MlsClientError::new(
+                        "pending peer acknowledgement has no recoverable ciphertext",
+                    )
+                })?))
+            };
+        }
+
+        let obligation =
+            control_operation_store::get_pending_peer_credential_acknowledgement(
+                connection,
+                &group_id,
+                expected_rotated_peer.identity(),
+                expected_rotated_peer.signature_public_key(),
+            )?
+            .ok_or_else(|| {
+                MlsClientError::new(
+                    "the peer's signing-key update has not been approved or its acknowledgement is already queued",
+                )
+            })?;
+        if obligation.generation > self.provider.state_generation()? {
+            return Err(MlsClientError::new(
+                "peer credential acknowledgement generation is ahead of the profile generation",
+            ));
+        }
+        self.create_application_message_idempotent_inner(
+            acknowledgement_operation_id,
+            &payload,
+            Some(obligation.control_operation_id),
+        )
     }
 
     /// Process the peer's encrypted application acknowledgement.
