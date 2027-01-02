@@ -879,6 +879,11 @@ fn existing_profile_initializes_key_package_registry_without_rebuilding_ledger()
             .execute_batch(
                 "DROP TRIGGER IF EXISTS sirm_mls_key_package_operation_id_unique;
                  DROP TRIGGER IF EXISTS sirm_mls_application_operation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_welcome_operation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_application_welcome_operation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_key_package_welcome_operation_id_unique;
+                 DROP INDEX IF EXISTS sirm_mls_welcome_pending_key_package;
+                 DROP TABLE IF EXISTS sirm_mls_welcome_operations;
                  DROP TABLE IF EXISTS sirm_mls_key_package_operations;",
             )
             .expect("remove only the newly introduced KeyPackage registry");
@@ -914,6 +919,11 @@ fn existing_profile_initializes_key_package_registry_without_rebuilding_ledger()
         "sirm_mls_key_package_operations",
         "sirm_mls_key_package_operation_id_unique",
         "sirm_mls_application_operation_id_unique",
+        "sirm_mls_welcome_operations",
+        "sirm_mls_welcome_pending_key_package",
+        "sirm_mls_welcome_operation_id_unique",
+        "sirm_mls_application_welcome_operation_id_unique",
+        "sirm_mls_key_package_welcome_operation_id_unique",
     ] {
         let exists = connection
             .query_row(
@@ -968,6 +978,15 @@ fn idempotent_welcome_acceptance_recovers_completed_group_after_restart() {
         bob.recover_key_package_operation(key_package_operation_id)
             .expect("recover consumed KeyPackage operation"),
         OperationOutcome::AlreadyCompleted
+    );
+    assert!(
+        bob.create_key_package_idempotent(join_operation_id).is_err(),
+        "a Welcome operation ID cannot be reused for KeyPackage creation"
+    );
+    assert!(
+        bob.create_application_message_idempotent(join_operation_id, b"wrong operation kind")
+            .is_err(),
+        "a Welcome operation ID cannot be reused for an application message"
     );
 
     bob.join_group_idempotent(join_operation_id, &invitation.welcome, &alice_pin)
