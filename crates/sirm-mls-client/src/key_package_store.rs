@@ -78,6 +78,19 @@ pub(crate) fn request_commitment(profile_identity: &[u8]) -> [u8; 32] {
     digest.finalize().into()
 }
 
+/// True while a generated one-time private KeyPackage remains unconsumed.
+pub(crate) fn has_pending(connection: &Connection) -> Result<bool> {
+    connection
+        .query_row(
+            &format!("SELECT 1 FROM {TABLE} WHERE consumed = 0 LIMIT 1"),
+            [],
+            |_| Ok(()),
+        )
+        .optional()
+        .map(|value| value.is_some())
+        .map_err(MlsClientError::new)
+}
+
 pub(crate) fn get(
     connection: &Connection,
     operation_id: OperationId,
