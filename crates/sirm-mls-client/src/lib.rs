@@ -969,7 +969,7 @@ impl MlsClient<SqliteMlsProvider> {
         }
         let peer_identity = peer.credential.serialized_content().to_vec();
         let peer_signing_public_key = peer.signature_key.clone();
-        let peer_pin = MlsCredentialPin::new(&peer_identity, &peer_signing_public_key)?;
+        MlsCredentialPin::new(&peer_identity, &peer_signing_public_key)?;
         let group_id_object = group.group_id().clone();
         let group_id = group_id_object
             .tls_serialize_detached()
@@ -1382,9 +1382,9 @@ impl MlsClient<SqliteMlsProvider> {
                     "credential-rotation acknowledgement sender is not a current group member",
                 )
             })?;
-            if processed.credential().serialized_content() != record.peer_identity
-                || member.credential.serialized_content() != record.peer_identity
-                || member.signature_key.as_slice() != record.peer_signing_public_key
+            if processed.credential().serialized_content() != record.peer_identity.as_slice()
+                || member.credential.serialized_content() != record.peer_identity.as_slice()
+                || member.signature_key.as_slice() != record.peer_signing_public_key.as_slice()
             {
                 return Err(MlsClientError::new(
                     "credential-rotation acknowledgement sender does not match the pinned peer",
@@ -1496,8 +1496,8 @@ impl MlsClient<SqliteMlsProvider> {
                 .members()
                 .find(|member| member.index != own_leaf_index)
                 .ok_or_else(|| MlsClientError::new("MLS group has no remote peer"))?;
-            if peer.credential.serialized_content() != record.peer_identity
-                || peer.signature_key.as_slice() != record.peer_signing_public_key
+            if peer.credential.serialized_content() != record.peer_identity.as_slice()
+                || peer.signature_key.as_slice() != record.peer_signing_public_key.as_slice()
             {
                 return Err(MlsClientError::new(
                     "credential-rotation peer pin no longer matches the active group roster",
