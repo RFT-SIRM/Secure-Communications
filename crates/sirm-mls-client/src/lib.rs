@@ -17,8 +17,8 @@ use zeroize::Zeroizing;
 pub mod anchor;
 mod key_package_store;
 mod operation_store;
-mod welcome_store;
 pub mod operations;
+mod welcome_store;
 pub mod relay;
 pub mod storage;
 pub use operations::{OperationId, OperationOutcome, RelayDeliveryId};
@@ -920,9 +920,8 @@ impl MlsClient<SqliteMlsProvider> {
             MlsClientError::new("Welcome has no matching locally stored private KeyPackage")
         })?;
 
-        let serialized_bundle = Zeroizing::new(
-            serde_json::to_vec(&bundle).map_err(MlsClientError::new)?,
-        );
+        let serialized_bundle =
+            Zeroizing::new(serde_json::to_vec(&bundle).map_err(MlsClientError::new)?);
         if serialized_bundle.len() > MAX_STAGED_KEY_PACKAGE_BUNDLE_BYTES {
             return Err(MlsClientError::new(
                 "serialized KeyPackageBundle exceeds the protected Welcome journal limit",
@@ -993,18 +992,19 @@ impl MlsClient<SqliteMlsProvider> {
             .inviter_signature_public_key
             .as_ref()
             .ok_or_else(|| MlsClientError::new("pending inviter signing-key pin is missing"))?;
-        let bundle_bytes = Zeroizing::new(
-            record
-                .key_package_bundle
-                .take()
-                .ok_or_else(|| MlsClientError::new("pending KeyPackage recovery material is missing"))?,
-        );
+        let bundle_bytes = Zeroizing::new(record.key_package_bundle.take().ok_or_else(|| {
+            MlsClientError::new("pending KeyPackage recovery material is missing")
+        })?);
 
         let welcome_message =
             MlsMessageIn::tls_deserialize_exact(welcome_bytes).map_err(MlsClientError::new)?;
         let welcome = match welcome_message.extract() {
             MlsMessageBodyIn::Welcome(welcome) => welcome,
-            _ => return Err(MlsClientError::new("journaled message is not an MLS Welcome")),
+            _ => {
+                return Err(MlsClientError::new(
+                    "journaled message is not an MLS Welcome",
+                ))
+            }
         };
         if welcome.ciphersuite() != CIPHERSUITE {
             return Err(MlsClientError::new(
@@ -1052,8 +1052,9 @@ impl MlsClient<SqliteMlsProvider> {
                         "prepared Welcome lost its live KeyPackage before staging; refusing recovery",
                     )
                 })?;
-                let existing_bytes =
-                    Zeroizing::new(serde_json::to_vec(&existing_bundle).map_err(MlsClientError::new)?);
+                let existing_bytes = Zeroizing::new(
+                    serde_json::to_vec(&existing_bundle).map_err(MlsClientError::new)?,
+                );
                 if existing_bytes.as_slice() != bundle_bytes.as_slice() {
                     return Err(MlsClientError::new(
                         "live KeyPackageBundle differs from the prepared Welcome recovery copy",
@@ -1098,9 +1099,8 @@ impl MlsClient<SqliteMlsProvider> {
         let config = MlsGroupJoinConfig::builder()
             .use_ratchet_tree_extension(true)
             .build();
-        let staged_result =
-            StagedWelcome::new_from_welcome(&self.provider, &config, welcome, None)
-                .map_err(MlsClientError::new);
+        let staged_result = StagedWelcome::new_from_welcome(&self.provider, &config, welcome, None)
+            .map_err(MlsClientError::new);
 
         let package_remains = self
             .provider
@@ -1175,11 +1175,7 @@ impl MlsClient<SqliteMlsProvider> {
         };
         if !inviter_matches {
             self.with_operation_ledger_transaction(|connection| {
-                welcome_store::mark_rejected(
-                    connection,
-                    operation_id,
-                    key_package_consumed,
-                )
+                welcome_store::mark_rejected(connection, operation_id, key_package_consumed)
             })?;
             return Err(MlsClientError::new(
                 "Welcome sender credential does not match the trusted identity and signing-key pin",
@@ -1267,10 +1263,7 @@ impl MlsClient<SqliteMlsProvider> {
             return Ok(outcome);
         }
 
-        welcome_store::reject_key_package_operation_id_reuse(
-            connection.as_ref(),
-            operation_id,
-        )?;
+        welcome_store::reject_key_package_operation_id_reuse(connection.as_ref(), operation_id)?;
         if operation_store::get(connection.as_ref(), operation_id)?.is_some() {
             return Err(MlsClientError::new(
                 "MLS operation ID is already used by an application-message operation",
@@ -1600,10 +1593,7 @@ impl MlsClient<SqliteMlsProvider> {
             connection.as_ref(),
             operation_id,
         )?;
-        welcome_store::reject_application_operation_id_reuse(
-            connection.as_ref(),
-            operation_id,
-        )?;
+        welcome_store::reject_application_operation_id_reuse(connection.as_ref(), operation_id)?;
         if let Some(record) = operation_store::get(connection.as_ref(), operation_id)? {
             self.validate_operation_generation(&record)?;
             if record.kind != kind || record.request_commitment != request_commitment {
@@ -1825,13 +1815,11 @@ mod tests {
             .create_group_and_invite(&key_package, &bob_pin)
             .expect("create Welcome for Bob");
 
-        let generation_before_staging =
-            bob.local_state_generation().expect("Bob generation before staging");
-        let commitment = welcome_store::request_commitment(
-            &bob.identity,
-            &invitation.welcome,
-            &alice_pin,
-        );
+        let generation_before_staging = bob
+            .local_state_generation()
+            .expect("Bob generation before staging");
+        let commitment =
+            welcome_store::request_commitment(&bob.identity, &invitation.welcome, &alice_pin);
         bob.prepare_welcome_join(
             join_operation_id,
             commitment,
@@ -1847,8 +1835,9 @@ mod tests {
             bob.execute_welcome_join(join_operation_id, true).is_err(),
             "the injected interruption must stop before group import"
         );
-        let generation_after_staging =
-            bob.local_state_generation().expect("Bob generation after staging");
+        let generation_after_staging = bob
+            .local_state_generation()
+            .expect("Bob generation after staging");
         assert_eq!(
             generation_after_staging,
             generation_before_staging + 1,
@@ -1876,8 +1865,9 @@ mod tests {
         bob.recover_join_group(join_operation_id)
             .expect("recover staged Welcome after restart");
         assert_eq!(bob.member_count().expect("recovered group members"), 2);
-        let generation_after_import =
-            bob.local_state_generation().expect("Bob generation after group import");
+        let generation_after_import = bob
+            .local_state_generation()
+            .expect("Bob generation after group import");
         assert_eq!(
             generation_after_import,
             generation_after_staging + 1,
@@ -1887,7 +1877,8 @@ mod tests {
         bob.recover_join_group(join_operation_id)
             .expect("repeat completed Welcome recovery");
         assert_eq!(
-            bob.local_state_generation().expect("generation after completed retry"),
+            bob.local_state_generation()
+                .expect("generation after completed retry"),
             generation_after_import
         );
     }
