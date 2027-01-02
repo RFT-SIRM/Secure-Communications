@@ -1311,7 +1311,8 @@ impl MlsClient<SqliteMlsProvider> {
                 acknowledgement_operation_id,
             )?
         {
-            if record.group_id != group_id
+            if record.acknowledgement_operation_id != Some(acknowledgement_operation_id)
+                || record.group_id != group_id
                 || record.peer_identity != expected_rotated_peer.identity()
                 || record.new_signing_public_key.as_slice()
                     != expected_rotated_peer.signature_public_key()

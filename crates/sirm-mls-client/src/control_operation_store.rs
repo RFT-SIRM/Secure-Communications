@@ -90,8 +90,18 @@ pub(crate) struct StoredControlOperation {
     pub(crate) state: ControlOperationState,
 }
 
-/// A peer signing-key change that has been approved locally but whose
-/// acknowledgement ciphertext has not yet been durably queued.
+struct RawPeerCredentialAcknowledgement {
+    control_operation_id: Vec<u8>,
+    group_id: Vec<u8>,
+    peer_identity: Vec<u8>,
+    signing_public_key: Vec<u8>,
+    generation: Vec<u8>,
+    acknowledgement_operation_id: Option<Vec<u8>>,
+    acknowledgement_request_commitment: Option<Vec<u8>>,
+}
+
+/// A peer signing-key change that has been approved locally and is bound to
+/// the recipient's acknowledgement outbox when that ciphertext is queued.
 #[derive(Debug, Clone)]
 pub(crate) struct PeerCredentialAcknowledgement {
     pub(crate) control_operation_id: OperationId,
@@ -527,15 +537,15 @@ pub(crate) fn get_pending_peer_credential_acknowledgement(
                AND new_signing_public_key = ?3",
             params![group_id, peer_identity, new_signing_public_key],
             |row| {
-                Ok((
-                    row.get::<_, Vec<u8>>(0)?,
-                    row.get::<_, Vec<u8>>(1)?,
-                    row.get::<_, Vec<u8>>(2)?,
-                    row.get::<_, Vec<u8>>(3)?,
-                    row.get::<_, Vec<u8>>(4)?,
-                    row.get::<_, Option<Vec<u8>>>(5)?,
-                    row.get::<_, Option<Vec<u8>>>(6)?,
-                ))
+                Ok(RawPeerCredentialAcknowledgement {
+                    control_operation_id: row.get(0)?,
+                    group_id: row.get(1)?,
+                    peer_identity: row.get(2)?,
+                    signing_public_key: row.get(3)?,
+                    generation: row.get(4)?,
+                    acknowledgement_operation_id: row.get(5)?,
+                    acknowledgement_request_commitment: row.get(6)?,
+                })
             },
         )
         .optional()
@@ -559,15 +569,15 @@ pub(crate) fn get_peer_credential_acknowledgement_by_operation_id(
                AND acknowledgement_operation_id = ?1",
             params![acknowledgement_operation_id.as_bytes().as_slice()],
             |row| {
-                Ok((
-                    row.get::<_, Vec<u8>>(0)?,
-                    row.get::<_, Vec<u8>>(1)?,
-                    row.get::<_, Vec<u8>>(2)?,
-                    row.get::<_, Vec<u8>>(3)?,
-                    row.get::<_, Vec<u8>>(4)?,
-                    row.get::<_, Option<Vec<u8>>>(5)?,
-                    row.get::<_, Option<Vec<u8>>>(6)?,
-                ))
+                Ok(RawPeerCredentialAcknowledgement {
+                    control_operation_id: row.get(0)?,
+                    group_id: row.get(1)?,
+                    peer_identity: row.get(2)?,
+                    signing_public_key: row.get(3)?,
+                    generation: row.get(4)?,
+                    acknowledgement_operation_id: row.get(5)?,
+                    acknowledgement_request_commitment: row.get(6)?,
+                })
             },
         )
         .optional()
@@ -576,17 +586,9 @@ pub(crate) fn get_peer_credential_acknowledgement_by_operation_id(
 }
 
 fn decode_peer_credential_acknowledgement(
-    raw: (
-        Vec<u8>,
-        Vec<u8>,
-        Vec<u8>,
-        Vec<u8>,
-        Vec<u8>,
-        Option<Vec<u8>>,
-        Option<Vec<u8>>,
-    ),
+    raw: RawPeerCredentialAcknowledgement,
 ) -> Result<PeerCredentialAcknowledgement> {
-    let (
+    let RawPeerCredentialAcknowledgement {
         control_operation_id,
         group_id,
         peer_identity,
@@ -594,7 +596,7 @@ fn decode_peer_credential_acknowledgement(
         generation,
         acknowledgement_operation_id,
         acknowledgement_request_commitment,
-    ) = raw;
+    } = raw;
     let control_operation_id: [u8; 16] = control_operation_id.try_into().map_err(|_| {
         MlsClientError::new("peer acknowledgement control operation ID is malformed")
     })?;
