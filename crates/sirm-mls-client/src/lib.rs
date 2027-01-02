@@ -725,6 +725,120 @@ where
 /// committed in one SQLite transaction. These APIs are intentionally limited
 /// to the persistent client; the in-memory test client has no durable ledger.
 impl MlsClient<SqliteMlsProvider> {
+    /// Generate one KeyPackage under a caller-supplied cryptographically random
+    /// operation ID and retain its exact public bytes until OpenMLS consumes the
+    /// matching private KeyPackage while staging a Welcome.
+    ///
+    /// An identical retry returns the exact same public bytes without generating
+    /// another one-time private key or advancing profile generation. After the
+    /// matching Welcome consumes the private bundle, retries return
+    /// `AlreadyCompleted` and never recreate that KeyPackage.
+    pub fn create_key_package_idempotent(
+        &mut self,
+        operation_id: OperationId,
+    ) -> Result<OperationOutcome<Vec<u8>>> {
+        let request_commitment = key_package_store::request_commitment(&self.identity);
+        self.with_key_package_creation_transaction(operation_id, request_commitment)
+    }
+
+    /// Recover the status of a previously created one-time KeyPackage by its
+    /// operation ID, including after the profile has been reopened.
+    pub fn recover_key_package_operation(
+        &self,
+        operation_id: OperationId,
+    ) -> Result<OperationOutcome<Vec<u8>>> {
+        self.with_operation_ledger_transaction(|connection| {
+            let record = key_package_store::get(connection, operation_id)?
+                .ok_or_else(|| MlsClientError::new("KeyPackage operation is not in the ledger"))?;
+            let current_generation = self.provider.state_generation()?;
+            if record.generation > current_generation {
+                return Err(MlsClientError::new(
+                    "KeyPackage operation generation is ahead of the profile generation",
+                ));
+            }
+            if record.consumed {
+                Ok(OperationOutcome::AlreadyCompleted)
+            } else {
+                Ok(OperationOutcome::Pending(record.result.ok_or_else(|| {
+                    MlsClientError::new("pending KeyPackage operation has no recoverable result")
+                })?))
+            }
+        })
+    }
+
+    fn with_key_package_creation_transaction(
+        &mut self,
+        operation_id: OperationId,
+        request_commitment: [u8; 32],
+    ) -> Result<OperationOutcome<Vec<u8>>> {
+        let connection = self
+            .transaction_connection
+            .clone()
+            .ok_or_else(|| MlsClientError::new("persistent KeyPackage ledger is unavailable"))?;
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(MlsClientError::new)?;
+
+        if let Some(record) = key_package_store::get(connection.as_ref(), operation_id)? {
+            if record.request_commitment != request_commitment {
+                return Err(MlsClientError::new(
+                    "KeyPackage operation ID was reused with a different request",
+                ));
+            }
+            let current_generation = self.provider.state_generation()?;
+            if record.generation > current_generation {
+                return Err(MlsClientError::new(
+                    "KeyPackage operation generation is ahead of the profile generation",
+                ));
+            }
+            let outcome = if record.consumed {
+                OperationOutcome::AlreadyCompleted
+            } else {
+                OperationOutcome::Pending(record.result.ok_or_else(|| {
+                    MlsClientError::new("pending KeyPackage operation has no recoverable result")
+                })?)
+            };
+            transaction.commit().map_err(MlsClientError::new)?;
+            return Ok(outcome);
+        }
+
+        if operation_store::get(connection.as_ref(), operation_id)?.is_some() {
+            return Err(MlsClientError::new(
+                "MLS operation ID is already used by an application-message operation",
+            ));
+        }
+
+        let bundle = KeyPackage::builder()
+            .build(
+                CIPHERSUITE,
+                &self.provider,
+                &self.signature_keys,
+                self.credential.clone(),
+            )
+            .map_err(MlsClientError::new)?;
+        let bytes = bundle
+            .key_package()
+            .tls_serialize_detached()
+            .map_err(MlsClientError::new)?;
+        validate_wire_size(&bytes)?;
+        let key_package_ref = bundle
+            .key_package()
+            .hash_ref(self.provider.crypto())
+            .map_err(MlsClientError::new)?;
+        let generation = advance_profile_generation(connection.as_ref())?;
+        key_package_store::insert(
+            connection.as_ref(),
+            operation_id,
+            request_commitment,
+            key_package_ref.as_slice(),
+            &bytes,
+            generation,
+        )?;
+
+        transaction.commit().map_err(MlsClientError::new)?;
+        Ok(OperationOutcome::Pending(bytes))
+    }
+
     /// Encrypt and persist one outbound application message under a caller-supplied
     /// cryptographically random operation ID.
     ///
