@@ -2104,6 +2104,33 @@ mod tests {
             bob.group.is_none(),
             "the staged but not imported profile must still have no active group"
         );
+
+        // A pending Welcome journal owns the profile's unresolved membership
+        // transition. Neither the new idempotent API nor the legacy API may
+        // create a second group and overwrite that recovery state.
+        let alternate_key_package = alice
+            .create_key_package()
+            .expect("create alternate peer KeyPackage");
+        assert!(
+            bob.create_group_and_invite_idempotent(
+                OperationId::from_bytes([0x64; 16]),
+                &alternate_key_package,
+                &alice_pin,
+            )
+            .is_err(),
+            "a pending Welcome must block a second group-invitation transaction"
+        );
+        assert!(
+            bob.create_group_and_invite(&alternate_key_package, &alice_pin)
+                .is_err(),
+            "the legacy group-creation API must not bypass a pending Welcome"
+        );
+        assert_eq!(
+            bob.local_state_generation()
+                .expect("generation after blocked overlapping operations"),
+            generation_after_staging,
+            "blocked operations must leave the pending Welcome recovery state unchanged"
+        );
         drop(bob);
 
         // A new process restores the protected KeyPackageBundle from the
