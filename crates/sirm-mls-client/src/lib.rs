@@ -862,8 +862,8 @@ impl MlsClient<SqliteMlsProvider> {
                 .map_err(MlsClientError::new)?,
         };
         let result = group_invitation_store::encode_invitation(&invitation)?;
-        let group_id = group
-            .group_id()
+        let group_id_object = group.group_id().clone();
+        let group_id = group_id_object
             .tls_serialize_detached()
             .map_err(MlsClientError::new)?;
 
@@ -880,9 +880,21 @@ impl MlsClient<SqliteMlsProvider> {
             generation,
         )?;
 
-        transaction.commit().map_err(MlsClientError::new)?;
-        self.group = Some(group);
-        Ok(OperationOutcome::Pending(invitation))
+        match transaction.commit() {
+            Ok(()) => {
+                self.group = Some(group);
+                Ok(OperationOutcome::Pending(invitation))
+            }
+            Err(commit_error) => {
+                let commit_error = MlsClientError::new(commit_error);
+                self.restore_group(&group_id_object).map_err(|restore_error| {
+                    MlsClientError::new(format!(
+                        "{commit_error}; persisted MLS group could not be reloaded: {restore_error}"
+                    ))
+                })?;
+                Err(commit_error)
+            }
+        }
     }
 
     /// Recover the exact pending Commit/Welcome pair after a restart.
