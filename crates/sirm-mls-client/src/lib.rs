@@ -12,6 +12,7 @@ use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_traits::storage::StorageProvider as StorageProviderTrait;
 use openmls_traits::OpenMlsProvider as OpenMlsProviderTrait;
 use rusqlite::Connection;
+use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 pub mod anchor;
@@ -79,9 +80,10 @@ pub struct Invitation {
 
 /// Durable MLS signing-credential rotation artifact.
 ///
-/// Deliver `commit` to the active group using `operation_id.to_hex()` as the
-/// relay idempotency key. Publish `credential_pin` to the authenticated
-/// contact-verification channel only after the commit is accepted by the relay.
+/// Deliver `commit` to the active group. The peer must explicitly process and
+/// approve it, then return an authenticated MLS application acknowledgement.
+/// Publish `credential_pin` through the authenticated contact-verification
+/// channel; relay queue acceptance alone does not complete the rotation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MlsSigningCredentialRotation {
     /// Stable caller-supplied ID that must accompany the Commit to the peer.
@@ -990,10 +992,12 @@ impl MlsClient<SqliteMlsProvider> {
                 ));
             }
             self.validate_credential_rotation_record(&record)?;
-            let outcome = if record.delivered {
+            let outcome = if record.peer_acknowledged {
                 OperationOutcome::AlreadyCompleted
             } else {
-                OperationOutcome::Pending(self.credential_rotation_artifact(&record)?)
+                OperationOutcome::Pending(
+                    self.credential_rotation_artifact(operation_id, &record)?,
+                )
             };
             transaction.commit().map_err(MlsClientError::new)?;
             return Ok(outcome);
@@ -1211,11 +1215,11 @@ impl MlsClient<SqliteMlsProvider> {
                     MlsClientError::new("signing-credential rotation is not in the outbox")
                 })?;
             self.validate_credential_rotation_record(&record)?;
-            if record.delivered {
+            if record.peer_acknowledged {
                 return Ok(OperationOutcome::AlreadyCompleted);
             }
             Ok(OperationOutcome::Pending(
-                self.credential_rotation_artifact(&record)?,
+                self.credential_rotation_artifact(operation_id, &record)?,
             ))
         })
     }
@@ -1272,11 +1276,35 @@ impl MlsClient<SqliteMlsProvider> {
                 "credential-rotation outbox refers to a different active MLS group",
             ));
         }
-        if !record.delivered && self.signature_keys.to_public_vec() != record.new_signing_public_key
+        if !record.peer_acknowledged
+            && self.signature_keys.to_public_vec() != record.new_signing_public_key
         {
             return Err(MlsClientError::new(
                 "pending credential-rotation outbox new key does not match the active profile signer",
             ));
+        }
+        if !record.peer_acknowledged {
+            let group = self
+                .group
+                .as_ref()
+                .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?;
+            if group.members().count() != 2 {
+                return Err(MlsClientError::new(
+                    "pending credential rotation no longer has exactly one remote peer",
+                ));
+            }
+            let own_leaf_index = group.own_leaf_index();
+            let peer = group
+                .members()
+                .find(|member| member.index != own_leaf_index)
+                .ok_or_else(|| MlsClientError::new("MLS group has no remote peer"))?;
+            if peer.credential.serialized_content() != record.peer_identity
+                || peer.signature_key.as_slice() != record.peer_signing_public_key
+            {
+                return Err(MlsClientError::new(
+                    "credential-rotation peer pin no longer matches the active group roster",
+                ));
+            }
         }
         if record.old_signing_public_key == record.new_signing_public_key {
             return Err(MlsClientError::new(
@@ -1288,6 +1316,7 @@ impl MlsClient<SqliteMlsProvider> {
 
     fn credential_rotation_artifact(
         &self,
+        operation_id: OperationId,
         record: &credential_rotation_store::StoredCredentialRotation,
     ) -> Result<MlsSigningCredentialRotation> {
         let commit = record.commit.clone().ok_or_else(|| {
@@ -1295,6 +1324,7 @@ impl MlsClient<SqliteMlsProvider> {
         })?;
         let credential_pin = MlsCredentialPin::new(&self.identity, &record.new_signing_public_key)?;
         Ok(MlsSigningCredentialRotation {
+            operation_id,
             commit,
             credential_pin,
         })
