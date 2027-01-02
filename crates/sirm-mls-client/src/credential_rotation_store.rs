@@ -209,9 +209,9 @@ pub(crate) fn get(
     let new_signing_public_key: [u8; 32] = new_public
         .try_into()
         .map_err(|_| MlsClientError::new("new signing public key is malformed"))?;
-    let peer_signing_public_key: [u8; 32] = peer_public
-        .try_into()
-        .map_err(|_| MlsClientError::new("credential-rotation peer signing public key is malformed"))?;
+    let peer_signing_public_key: [u8; 32] = peer_public.try_into().map_err(|_| {
+        MlsClientError::new("credential-rotation peer signing public key is malformed")
+    })?;
     if old_signing_public_key == new_signing_public_key {
         return Err(MlsClientError::new(
             "credential-rotation old and new signing keys are identical",
@@ -241,9 +241,7 @@ pub(crate) fn get(
             })
         })
         .transpose()?;
-    if peer_acknowledged != acknowledgement_hash.is_some()
-        || peer_acknowledged == commit.is_some()
-    {
+    if peer_acknowledged != acknowledgement_hash.is_some() || peer_acknowledged == commit.is_some() {
         return Err(MlsClientError::new(
             "credential-rotation Commit and peer acknowledgement state are inconsistent",
         ));
@@ -351,7 +349,8 @@ pub(crate) fn mark_peer_acknowledged(
     }
     match get(connection, operation_id)? {
         Some(record)
-            if record.peer_acknowledged && record.acknowledgement_hash == Some(acknowledgement_hash) =>
+            if record.peer_acknowledged
+                && record.acknowledgement_hash == Some(acknowledgement_hash) =>
         {
             Ok(())
         }
