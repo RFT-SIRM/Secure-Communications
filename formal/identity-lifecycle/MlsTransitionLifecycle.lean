@@ -15,6 +15,7 @@ inductive OperationKind where
   | keyPackageCreationOrConsumption
   | welcomeAcceptance
   | groupInvitationCreation
+  | inboundControlMessageReview
   | commitOrProposalApplication
   | credentialOrProfileKeyChange
   deriving DecidableEq, Repr
@@ -52,6 +53,11 @@ def ApplicationAcknowledgementRequired : OperationKind → Prop
 def OutboundDeliveryReceiptRequired : OperationKind → Prop
   | .outboundApplicationMessage => True
   | .groupInvitationCreation => True
+  | _ => False
+
+/-- An incoming Proposal or Commit remains pending until explicit application review. -/
+def ControlReviewDecisionRequired : OperationKind → Prop
+  | .inboundControlMessageReview => True
   | _ => False
 
 /--
@@ -113,6 +119,8 @@ structure ProfileState where
   applicationAcknowledged : Bool
   relayAcknowledged : Bool
   relayDeliveryAcknowledged : Bool
+  controlReviewPending : Bool
+  controlReviewDecided : Bool
   completedLedgerDurable : Bool
   completedOperations : List CompletedOperation
   deriving DecidableEq, Repr
@@ -136,6 +144,8 @@ def initialState (profileCommitment : Nat) : ProfileState :=
     applicationAcknowledged := false
     relayAcknowledged := false
     relayDeliveryAcknowledged := false
+    controlReviewPending := false
+    controlReviewDecided := false
     completedLedgerDurable := true
     completedOperations := [] }
 
@@ -153,6 +163,8 @@ def ProfileUsable (state : ProfileState) : Prop :=
   state.applicationAcknowledged = false ∧
   state.relayAcknowledged = false ∧
   state.relayDeliveryAcknowledged = false ∧
+  state.controlReviewPending = false ∧
+  state.controlReviewDecided = false ∧
   state.completedLedgerDurable = true ∧
   CompletedOperationIdsUnique state
 
@@ -195,6 +207,9 @@ noncomputable def retryDisposition
                             else .returnPublishedResult
                           else if journal.kind = .groupInvitationCreation then
                             if state.relayDeliveryAcknowledged then .resumePending
+                            else .returnPublishedResult
+                          else if journal.kind = .inboundControlMessageReview then
+                            if state.controlReviewDecided then .resumePending
                             else .returnPublishedResult
                           else
                             .returnPublishedResult
@@ -256,6 +271,8 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (noApplicationAcknowledgement : state.applicationAcknowledged = false)
       (noRelayAcknowledgement : state.relayAcknowledged = false)
       (noRelayDeliveryAcknowledgement : state.relayDeliveryAcknowledged = false)
+      (noControlReviewPending : state.controlReviewPending = false)
+      (noControlReviewDecision : state.controlReviewDecided = false)
       : TransitionStep state
           { state with
             phase := .prepared
@@ -270,7 +287,9 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
                 resultCommitment := resultCommitment }
             stagedDatabaseDurable := true
             journalDurable := true
-            resultDurable := true }
+            resultDurable := true
+            controlReviewPending := decide (kind = .inboundControlMessageReview)
+            controlReviewDecided := false }
 
   /--
   The external monotonic provider advances only after the staged state,
@@ -432,6 +451,33 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       : TransitionStep state
           { state with relayDeliveryAcknowledged := true }
 
+  /--
+  An authenticated Proposal or staged Commit is persisted before returning its
+  review summary. The consuming application must explicitly approve or reject
+  the item before the profile can return to Ready. A Commit cannot be rejected
+  by the runtime, but it still requires an explicit approval decision.
+  -/
+  | recordControlReviewDecision
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (entry : TransitionJournal)
+      (isPublished : state.phase = .published)
+      (anchorIsAvailable : state.anchorAvailable = true)
+      (isControlReview : entry.kind = .inboundControlMessageReview)
+      (journalMatches : state.journal = some entry)
+      (profileMatches : entry.profileCommitment = state.profileCommitment)
+      (databaseMatchesTarget : state.databaseGeneration = entry.toGeneration)
+      (anchorMatchesTarget : state.anchorGeneration = entry.toGeneration)
+      (journalIsDurable : state.journalDurable = true)
+      (resultIsDurable : state.resultDurable = true)
+      (resultWasReleased : state.resultReleased = true)
+      (reviewIsPending : state.controlReviewPending = true)
+      (decisionNotYetRecorded : state.controlReviewDecided = false)
+      : TransitionStep state
+          { state with
+            controlReviewPending := false
+            controlReviewDecided := true }
+
   /-- Retire the journal only after the result and any required relay ack complete. -/
   | complete
       (state : ProfileState)
@@ -455,6 +501,9 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (requiredOutboundReceiptCompleted :
         OutboundDeliveryReceiptRequired entry.kind →
           state.relayDeliveryAcknowledged = true)
+      (requiredControlReviewDecisionCompleted :
+        ControlReviewDecisionRequired entry.kind →
+          state.controlReviewDecided = true)
       (completedOperationIdIsFresh :
         entry.operationId ∉ state.completedOperations.map
           (fun operation => operation.operationId))
@@ -469,6 +518,8 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
             applicationAcknowledged := false
             relayAcknowledged := false
             relayDeliveryAcknowledged := false
+            controlReviewPending := false
+            controlReviewDecided := false
             completedLedgerDurable := true
             completedOperations :=
               { operationId := entry.operationId
@@ -500,7 +551,9 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
             journal := none
             stagedDatabaseDurable := false
             journalDurable := false
-            resultDurable := false }
+            resultDurable := false
+            controlReviewPending := false
+            controlReviewDecided := false }
 
   /--
   An increment response/read-back may be lost after the command executed.
@@ -548,7 +601,9 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
             journal := none
             stagedDatabaseDurable := false
             journalDurable := false
-            resultDurable := false }
+            resultDurable := false
+            controlReviewPending := false
+            controlReviewDecided := false }
 
   /--
   If a fresh authenticated read proves that the uncertain increment did occur,
@@ -717,7 +772,7 @@ theorem unexpected_anchor_observation_stays_blocked
     (state next : ProfileState)
     (step : TransitionStep state next)
     (isRecoveryRequired : state.phase = .recoveryRequired)
-    (anchorWasUnavailable : state.anchorAvailable = false)
+    (_anchorWasUnavailable : state.anchorAvailable = false)
     (entry : TransitionJournal)
     (journalMatches : state.journal = some entry)
     (observedGeneration : Nat)
@@ -803,7 +858,8 @@ theorem matching_published_retry_returns_durable_result
     (databaseMatchesAnchor : state.databaseGeneration = state.anchorGeneration)
     (resultIsDurable : state.resultDurable = true)
     (applicationWasNotAcknowledged : state.applicationAcknowledged = false)
-    (outboundDeliveryWasNotAcknowledged : state.relayDeliveryAcknowledged = false) :
+    (outboundDeliveryWasNotAcknowledged : state.relayDeliveryAcknowledged = false)
+    (controlReviewWasNotDecided : state.controlReviewDecided = false) :
     retryDisposition state entry.operationId entry.kind entry.requestCommitment =
       .returnPublishedResult := by
   have ledgerIdsAreUnique' :
@@ -812,7 +868,7 @@ theorem matching_published_retry_returns_durable_result
   simp [retryDisposition, CompletedOperationIdsUnique, ledgerIsDurable,
     ledgerIdsAreUnique', journalMatches, isPublished, anchorIsAvailable,
     databaseMatchesAnchor, resultIsDurable, applicationWasNotAcknowledged,
-    outboundDeliveryWasNotAcknowledged]
+    outboundDeliveryWasNotAcknowledged, controlReviewWasNotDecided]
 
 theorem acknowledged_inbound_retry_resumes_without_redelivery
     (state : ProfileState)
@@ -937,9 +993,12 @@ theorem matching_completed_retry_never_executes_again
   have entryNotInRemaining :
       entry.operationId ∉ remaining.map (fun operation => operation.operationId) :=
     (List.nodup_cons.mp ledgerIdsAreUniqueForEntry).1
+  have remainingIdsAreUnique :
+      (remaining.map (fun operation => operation.operationId)).Nodup :=
+    (List.nodup_cons.mp ledgerIdsAreUniqueForEntry).2
   simp [retryDisposition, CompletedOperationIdsUnique, noJournal, isReady,
     ledgerIsDurable, ledgerIdsAreUniqueForEntry, entryNotInRemaining,
-    ledgerStartsWithEntry, findCompletedOperation]
+    remainingIdsAreUnique, ledgerStartsWithEntry, findCompletedOperation]
 
 theorem matching_prepared_welcome_retry_resumes_same_journal
     (state : ProfileState)

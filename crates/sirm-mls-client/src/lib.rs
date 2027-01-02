@@ -15,6 +15,7 @@ use rusqlite::Connection;
 use zeroize::Zeroizing;
 
 pub mod anchor;
+mod control_operation_store;
 mod group_invitation_store;
 mod key_package_store;
 mod operation_store;
@@ -82,7 +83,7 @@ pub struct Invitation {
 /// caller must authenticate this pair through a trusted directory or an
 /// out-of-band contact-verification ceremony. Constructing or exchanging a
 /// pin does not itself authenticate a person or device.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MlsCredentialPin {
     identity: Vec<u8>,
     signature_public_key: [u8; 32],
@@ -110,6 +111,126 @@ impl MlsCredentialPin {
     pub fn signature_public_key(&self) -> &[u8] {
         &self.signature_public_key
     }
+}
+
+/// Kind of authenticated inbound MLS control message awaiting application review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum MlsControlMessageKind {
+    Proposal,
+    Commit,
+}
+
+/// Public summary of a proposal covered by a standalone Proposal or staged Commit.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MlsControlProposalSummary {
+    /// Human-readable OpenMLS proposal variant, such as `Remove` or `Add`.
+    pub proposal_type: String,
+    /// Authenticated MLS proposal reference.
+    pub proposal_reference: Vec<u8>,
+    /// Target leaf index for a Remove proposal, when applicable.
+    pub removed_member_leaf_index: Option<String>,
+    /// BasicCredential identity in an Add proposal's KeyPackage, when applicable.
+    pub added_member_identity: Option<Vec<u8>>,
+}
+
+/// Authenticated, durable review information for an inbound Proposal or Commit.
+///
+/// A pending review means the sender ratchet update and this review record are
+/// already committed. The application must explicitly approve or reject a
+/// standalone Proposal; a staged Commit may only be approved, because its
+/// sender ratchet has already been consumed and it advances the group epoch.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MlsControlMessageReview {
+    pub operation_id: OperationId,
+    pub kind: MlsControlMessageKind,
+    pub group_id: Vec<u8>,
+    pub source_epoch: u64,
+    pub target_epoch: Option<u64>,
+    pub sender_pin: MlsCredentialPin,
+    pub sender_leaf_index: String,
+    pub proposals: Vec<MlsControlProposalSummary>,
+    pub self_removed: bool,
+}
+
+fn summarize_control_proposal(queued: &QueuedProposal) -> MlsControlProposalSummary {
+    let (removed_member_leaf_index, added_member_identity) = match queued.proposal() {
+        Proposal::Remove(proposal) => (Some(proposal.removed().to_string()), None),
+        Proposal::Add(proposal) => (
+            None,
+            Some(
+                proposal
+                    .key_package()
+                    .leaf_node()
+                    .credential()
+                    .serialized_content()
+                    .to_vec(),
+            ),
+        ),
+        _ => (None, None),
+    };
+    MlsControlProposalSummary {
+        proposal_type: format!("{:?}", queued.proposal().proposal_type()),
+        proposal_reference: queued.proposal_reference_ref().as_slice().to_vec(),
+        removed_member_leaf_index,
+        added_member_identity,
+    }
+}
+
+fn control_review_from_content(
+    operation_id: OperationId,
+    group_id: Vec<u8>,
+    source_epoch: u64,
+    sender: &Sender,
+    sender_pin: MlsCredentialPin,
+    content: ProcessedMessageContent,
+) -> Result<(
+    MlsControlMessageReview,
+    control_operation_store::StoredControlPayload,
+)> {
+    let sender_index = match sender {
+        Sender::Member(index) => *index,
+        _ => {
+            return Err(MlsClientError::new(
+                "only authenticated MLS messages from current group members are accepted for control review",
+            ));
+        }
+    };
+    let (kind, target_epoch, proposals, self_removed, payload) = match content {
+        ProcessedMessageContent::ProposalMessage(proposal) => (
+            MlsControlMessageKind::Proposal,
+            None,
+            vec![summarize_control_proposal(&proposal)],
+            false,
+            control_operation_store::StoredControlPayload::Proposal(*proposal),
+        ),
+        ProcessedMessageContent::StagedCommitMessage(staged_commit) => (
+            MlsControlMessageKind::Commit,
+            Some(staged_commit.epoch().as_u64()),
+            staged_commit
+                .queued_proposals()
+                .map(summarize_control_proposal)
+                .collect(),
+            staged_commit.self_removed(),
+            control_operation_store::StoredControlPayload::Commit(*staged_commit),
+        ),
+        _ => {
+            return Err(MlsClientError::new(
+                "only standalone MLS Proposal and staged Commit content can enter control review",
+            ));
+        }
+    };
+    let review = MlsControlMessageReview {
+        operation_id,
+        kind,
+        group_id,
+        source_epoch,
+        target_epoch,
+        sender_pin,
+        sender_leaf_index: sender_index.to_string(),
+        proposals,
+        self_removed,
+    };
+    Ok((review, payload))
 }
 
 /// One local MLS client, parameterized by its OpenMLS provider.
@@ -368,9 +489,19 @@ where
                     "a durable group invitation is pending; recover or acknowledge it before using the legacy group-creation API",
                 ));
             }
+            if control_operation_store::has_pending(connection.as_ref())? {
+                return Err(MlsClientError::new(
+                    "an MLS control message is awaiting review; resolve it before creating another group",
+                ));
+            }
             if welcome_store::has_pending(connection.as_ref())? {
                 return Err(MlsClientError::new(
                     "a durable Welcome acceptance is pending; recover it before starting a new group",
+                ));
+            }
+            if control_operation_store::has_pending(connection.as_ref())? {
+                return Err(MlsClientError::new(
+                    "an MLS control message is awaiting review; resolve it before creating another group",
                 ));
             }
         }
@@ -472,6 +603,11 @@ where
             if group_invitation_store::has_pending(connection.as_ref())? {
                 return Err(MlsClientError::new(
                     "a durable group invitation is pending; recover or acknowledge it before accepting a Welcome",
+                ));
+            }
+            if control_operation_store::has_pending(connection.as_ref())? {
+                return Err(MlsClientError::new(
+                    "an MLS control message is awaiting review; resolve it before accepting a Welcome",
                 ));
             }
         }
@@ -672,6 +808,11 @@ where
                 "a group invitation is pending; recover or acknowledge it before advancing MLS group state",
             ));
         }
+        if control_operation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "an MLS control message is awaiting review; approve or reject it before advancing group state",
+            ));
+        }
 
         let transaction = connection
             .unchecked_transaction()
@@ -818,6 +959,15 @@ impl MlsClient<SqliteMlsProvider> {
                 "another group invitation is already pending for this profile",
             ));
         }
+        if control_operation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "an MLS control message is awaiting review; resolve it before creating another group",
+            ));
+        }
+        control_operation_store::reject_group_invitation_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
         if operation_store::get(connection.as_ref(), operation_id)?.is_some()
             || key_package_store::get(connection.as_ref(), operation_id)?.is_some()
             || welcome_store::get(connection.as_ref(), operation_id)?.is_some()
@@ -975,6 +1125,399 @@ impl MlsClient<SqliteMlsProvider> {
         Ok(())
     }
 
+    /// Authenticate and persist an inbound member Proposal or Commit for explicit
+    /// application review. The sender ratchet update and serialized OpenMLS review
+    /// object are committed atomically. Repeated calls return the same review and
+    /// never process the original wire message a second time.
+    pub fn process_inbound_control_message_idempotent(
+        &mut self,
+        operation_id: OperationId,
+        message_bytes: &[u8],
+        expected_sender: &MlsCredentialPin,
+    ) -> Result<OperationOutcome<MlsControlMessageReview>> {
+        validate_wire_size(message_bytes)?;
+        let group_id = self.current_group_id_bytes()?;
+        let request_commitment = control_operation_store::request_commitment(
+            &self.identity,
+            &group_id,
+            message_bytes,
+            expected_sender,
+        );
+        let connection = self
+            .transaction_connection
+            .clone()
+            .ok_or_else(|| MlsClientError::new("persistent MLS control journal is unavailable"))?;
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(MlsClientError::new)?;
+
+        if let Some(record) = control_operation_store::get(connection.as_ref(), operation_id)? {
+            if record.request_commitment != request_commitment || record.group_id != group_id {
+                return Err(MlsClientError::new(
+                    "MLS control operation ID was reused with a different message, group, or sender pin",
+                ));
+            }
+            self.validate_control_operation_generation(&record)?;
+            let outcome = if record.state.is_terminal() {
+                OperationOutcome::AlreadyCompleted
+            } else {
+                let review: MlsControlMessageReview =
+                    serde_json::from_slice(record.review.as_deref().ok_or_else(|| {
+                        MlsClientError::new("pending control operation has no review summary")
+                    })?)
+                    .map_err(MlsClientError::new)?;
+                OperationOutcome::Pending(review)
+            };
+            transaction.commit().map_err(MlsClientError::new)?;
+            return Ok(outcome);
+        }
+
+        if control_operation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "another MLS control message is awaiting review for this group",
+            ));
+        }
+        if welcome_store::has_pending(connection.as_ref())?
+            || group_invitation_store::has_pending(connection.as_ref())?
+        {
+            return Err(MlsClientError::new(
+                "a Welcome or group invitation operation is pending; recover or complete it before processing control messages",
+            ));
+        }
+        if operation_store::get(connection.as_ref(), operation_id)?.is_some()
+            || key_package_store::get(connection.as_ref(), operation_id)?.is_some()
+            || welcome_store::get(connection.as_ref(), operation_id)?.is_some()
+            || group_invitation_store::get(connection.as_ref(), operation_id)?.is_some()
+        {
+            return Err(MlsClientError::new(
+                "MLS operation ID is already used by another operation kind",
+            ));
+        }
+
+        let group_id_object = self
+            .group
+            .as_ref()
+            .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?
+            .group_id()
+            .clone();
+        let mut group = self
+            .group
+            .take()
+            .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?;
+
+        let operation_result = (|| {
+            let incoming =
+                MlsMessageIn::tls_deserialize_exact(message_bytes).map_err(MlsClientError::new)?;
+            let protocol_message = incoming
+                .try_into_protocol_message()
+                .map_err(MlsClientError::new)?;
+            if !matches!(
+                protocol_message.content_type(),
+                ContentType::Proposal | ContentType::Commit
+            ) {
+                return Err(MlsClientError::new(
+                    "only MLS Proposal and Commit handshake messages enter control review",
+                ));
+            }
+
+            let processed = group
+                .process_message(&self.provider, protocol_message)
+                .map_err(MlsClientError::new)?;
+            let message_group_id = processed
+                .group_id()
+                .tls_serialize_detached()
+                .map_err(MlsClientError::new)?;
+            if message_group_id != group_id {
+                return Err(MlsClientError::new(
+                    "processed MLS control message belongs to a different group",
+                ));
+            }
+            let sender = processed.sender().clone();
+            let sender_index = match &sender {
+                Sender::Member(index) => *index,
+                _ => {
+                    return Err(MlsClientError::new(
+                        "MLS control messages from non-member senders are not accepted",
+                    ));
+                }
+            };
+            let member = group.member_at(sender_index).ok_or_else(|| {
+                MlsClientError::new("authenticated MLS sender is not a current group member")
+            })?;
+            let authenticated_identity = processed.credential().serialized_content();
+            if authenticated_identity != expected_sender.identity()
+                || member.credential.serialized_content() != expected_sender.identity()
+                || member.signature_key.as_slice() != expected_sender.signature_public_key()
+            {
+                return Err(MlsClientError::new(
+                    "MLS control-message sender does not match the trusted member credential and signing-key pin",
+                ));
+            }
+
+            let source_epoch = processed.epoch().as_u64();
+            let content = processed.into_content();
+            let (review, payload) = control_review_from_content(
+                operation_id,
+                group_id.clone(),
+                source_epoch,
+                &sender,
+                expected_sender.clone(),
+                content,
+            )?;
+            let encoded_payload = serde_json::to_vec(&payload).map_err(MlsClientError::new)?;
+            let encoded_review = serde_json::to_vec(&review).map_err(MlsClientError::new)?;
+
+            let generation = advance_profile_generation(connection.as_ref())?;
+            self.persist_metadata(Some(&group))?;
+            control_operation_store::insert_pending(
+                connection.as_ref(),
+                control_operation_store::PendingControlOperation {
+                    operation_id,
+                    kind: match review.kind {
+                        MlsControlMessageKind::Proposal => {
+                            control_operation_store::ControlOperationKind::Proposal
+                        }
+                        MlsControlMessageKind::Commit => {
+                            control_operation_store::ControlOperationKind::Commit
+                        }
+                    },
+                    request_commitment,
+                    group_id: &group_id,
+                    payload: &encoded_payload,
+                    review: &encoded_review,
+                    generation,
+                },
+            )?;
+            Ok(review)
+        })();
+
+        match operation_result {
+            Ok(review) => match transaction.commit() {
+                Ok(()) => {
+                    self.group = Some(group);
+                    Ok(OperationOutcome::Pending(review))
+                }
+                Err(commit_error) => {
+                    let commit_error = MlsClientError::new(commit_error);
+                    self.restore_group(&group_id_object).map_err(|restore_error| {
+                        MlsClientError::new(format!(
+                            "{commit_error}; persisted MLS group could not be reloaded: {restore_error}"
+                        ))
+                    })?;
+                    Err(commit_error)
+                }
+            },
+            Err(operation_error) => {
+                let rollback_result = transaction.rollback();
+                let restore_result = self.restore_group(&group_id_object);
+                match (rollback_result, restore_result) {
+                    (Ok(()), Ok(())) => Err(operation_error),
+                    (Err(rollback_error), Ok(())) => Err(MlsClientError::new(format!(
+                        "{operation_error}; MLS control transaction rollback failed: {rollback_error}"
+                    ))),
+                    (Ok(()), Err(restore_error)) => Err(MlsClientError::new(format!(
+                        "{operation_error}; MLS group reload after control rollback failed: {restore_error}"
+                    ))),
+                    (Err(rollback_error), Err(restore_error)) => {
+                        Err(MlsClientError::new(format!(
+                            "{operation_error}; MLS control rollback failed: {rollback_error}; group reload failed: {restore_error}"
+                        )))
+                    }
+                }
+            }
+        }
+    }
+
+    /// Recover the same authenticated control-message review after process restart.
+    pub fn recover_inbound_control_message(
+        &self,
+        operation_id: OperationId,
+    ) -> Result<OperationOutcome<MlsControlMessageReview>> {
+        self.with_operation_ledger_transaction(|connection| {
+            let record =
+                control_operation_store::get(connection, operation_id)?.ok_or_else(|| {
+                    MlsClientError::new("MLS control operation is not in the journal")
+                })?;
+            self.validate_control_operation_generation(&record)?;
+            if record.state.is_terminal() {
+                return Ok(OperationOutcome::AlreadyCompleted);
+            }
+            let review: MlsControlMessageReview =
+                serde_json::from_slice(record.review.as_deref().ok_or_else(|| {
+                    MlsClientError::new("pending control operation has no review summary")
+                })?)
+                .map_err(MlsClientError::new)?;
+            Ok(OperationOutcome::Pending(review))
+        })
+    }
+
+    /// Approve a pending Proposal or Commit. Proposal approval persists it in
+    /// OpenMLS's proposal queue; Commit approval merges the retained StagedCommit
+    /// and advances the group epoch. Both decisions and MLS state changes are
+    /// committed in one SQLCipher transaction.
+    pub fn approve_inbound_control_message(&mut self, operation_id: OperationId) -> Result<()> {
+        let connection = self
+            .transaction_connection
+            .clone()
+            .ok_or_else(|| MlsClientError::new("persistent MLS control journal is unavailable"))?;
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(MlsClientError::new)?;
+        let record = control_operation_store::get(connection.as_ref(), operation_id)?
+            .ok_or_else(|| MlsClientError::new("MLS control operation is not in the journal"))?;
+        self.validate_control_operation_generation(&record)?;
+        match record.state {
+            control_operation_store::ControlOperationState::Approved => {
+                transaction.commit().map_err(MlsClientError::new)?;
+                return Ok(());
+            }
+            control_operation_store::ControlOperationState::Rejected => {
+                return Err(MlsClientError::new(
+                    "this MLS Proposal was already rejected",
+                ));
+            }
+            control_operation_store::ControlOperationState::PendingReview => {}
+        }
+
+        let group_id = self
+            .group
+            .as_ref()
+            .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?
+            .group_id()
+            .clone();
+        let encoded_group_id = group_id
+            .tls_serialize_detached()
+            .map_err(MlsClientError::new)?;
+        if encoded_group_id != record.group_id {
+            return Err(MlsClientError::new(
+                "pending MLS control operation belongs to a different group",
+            ));
+        }
+        let encoded_payload = record.payload.as_deref().ok_or_else(|| {
+            MlsClientError::new("pending MLS control operation has no serialized payload")
+        })?;
+        let payload: control_operation_store::StoredControlPayload =
+            serde_json::from_slice(encoded_payload).map_err(MlsClientError::new)?;
+        let mut group = self
+            .group
+            .take()
+            .ok_or_else(|| MlsClientError::new("client has not joined an MLS group"))?;
+
+        let operation_result = (|| {
+            match (record.kind, payload) {
+                (
+                    control_operation_store::ControlOperationKind::Proposal,
+                    control_operation_store::StoredControlPayload::Proposal(proposal),
+                ) => group
+                    .store_pending_proposal(self.provider.storage(), proposal)
+                    .map_err(MlsClientError::new)?,
+                (
+                    control_operation_store::ControlOperationKind::Commit,
+                    control_operation_store::StoredControlPayload::Commit(staged_commit),
+                ) => group
+                    .merge_staged_commit(&self.provider, staged_commit)
+                    .map_err(MlsClientError::new)?,
+                _ => {
+                    return Err(MlsClientError::new(
+                        "control-operation journal kind does not match its serialized OpenMLS payload",
+                    ));
+                }
+            }
+            advance_profile_generation(connection.as_ref())?;
+            self.persist_metadata(Some(&group))?;
+            control_operation_store::mark_approved(connection.as_ref(), operation_id)?;
+            Ok(())
+        })();
+
+        match operation_result {
+            Ok(()) => match transaction.commit() {
+                Ok(()) => {
+                    self.group = Some(group);
+                    Ok(())
+                }
+                Err(commit_error) => {
+                    let commit_error = MlsClientError::new(commit_error);
+                    self.restore_group(&group_id).map_err(|restore_error| {
+                        MlsClientError::new(format!(
+                            "{commit_error}; persisted MLS group could not be reloaded: {restore_error}"
+                        ))
+                    })?;
+                    Err(commit_error)
+                }
+            },
+            Err(operation_error) => {
+                let rollback_result = transaction.rollback();
+                let restore_result = self.restore_group(&group_id);
+                match (rollback_result, restore_result) {
+                    (Ok(()), Ok(())) => Err(operation_error),
+                    (Err(rollback_error), Ok(())) => Err(MlsClientError::new(format!(
+                        "{operation_error}; MLS control approval rollback failed: {rollback_error}"
+                    ))),
+                    (Ok(()), Err(restore_error)) => Err(MlsClientError::new(format!(
+                        "{operation_error}; MLS group reload after approval rollback failed: {restore_error}"
+                    ))),
+                    (Err(rollback_error), Err(restore_error)) => Err(MlsClientError::new(format!(
+                        "{operation_error}; MLS control approval rollback failed: {rollback_error}; group reload failed: {restore_error}"
+                    ))),
+                }
+            }
+        }
+    }
+
+    /// Reject a pending standalone Proposal. Rejection retains the already
+    /// consumed sender-ratchet update and a tombstone; a Commit cannot be
+    /// rejected because the sender's ratchet has already advanced to it.
+    pub fn reject_inbound_proposal(&self, operation_id: OperationId) -> Result<()> {
+        let connection = self
+            .transaction_connection
+            .as_ref()
+            .ok_or_else(|| MlsClientError::new("persistent MLS control journal is unavailable"))?;
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(MlsClientError::new)?;
+        let record = control_operation_store::get(connection.as_ref(), operation_id)?
+            .ok_or_else(|| MlsClientError::new("MLS control operation is not in the journal"))?;
+        self.validate_control_operation_generation(&record)?;
+        match record.state {
+            control_operation_store::ControlOperationState::Rejected => {
+                transaction.commit().map_err(MlsClientError::new)?;
+                Ok(())
+            }
+            control_operation_store::ControlOperationState::Approved => Err(MlsClientError::new(
+                "approved MLS control operations cannot be rejected",
+            )),
+            control_operation_store::ControlOperationState::PendingReview => {
+                if record.kind != control_operation_store::ControlOperationKind::Proposal {
+                    return Err(MlsClientError::new(
+                        "a staged Commit cannot be rejected after its sender ratchet has been consumed",
+                    ));
+                }
+                control_operation_store::mark_rejected(connection.as_ref(), operation_id)?;
+                advance_profile_generation(connection.as_ref())?;
+                transaction.commit().map_err(MlsClientError::new)?;
+                Ok(())
+            }
+        }
+    }
+
+    fn validate_control_operation_generation(
+        &self,
+        record: &control_operation_store::StoredControlOperation,
+    ) -> Result<()> {
+        if record.generation > self.provider.state_generation()? {
+            return Err(MlsClientError::new(
+                "MLS control-operation generation is ahead of the profile generation",
+            ));
+        }
+        let group_id = self.current_group_id_bytes()?;
+        if group_id != record.group_id {
+            return Err(MlsClientError::new(
+                "MLS control operation refers to a different active group",
+            ));
+        }
+        Ok(())
+    }
+
     /// Generate one KeyPackage under a caller-supplied cryptographically random
     /// operation ID and retain its exact public bytes until OpenMLS consumes the
     /// matching private KeyPackage while staging a Welcome.
@@ -1115,6 +1658,15 @@ impl MlsClient<SqliteMlsProvider> {
                 "a durable group invitation is pending; recover or acknowledge it before accepting a Welcome",
             ));
         }
+        if control_operation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "an MLS control message is awaiting review; resolve it before accepting a Welcome",
+            ));
+        }
+        control_operation_store::reject_welcome_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
         group_invitation_store::reject_welcome_operation_id_reuse(
             connection.as_ref(),
             operation_id,
@@ -1515,6 +2067,10 @@ impl MlsClient<SqliteMlsProvider> {
         }
 
         welcome_store::reject_key_package_operation_id_reuse(connection.as_ref(), operation_id)?;
+        control_operation_store::reject_key_package_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
         group_invitation_store::reject_key_package_operation_id_reuse(
             connection.as_ref(),
             operation_id,
@@ -1848,7 +2404,16 @@ impl MlsClient<SqliteMlsProvider> {
                 "a group invitation is pending; recover or acknowledge it before advancing MLS group state",
             ));
         }
+        if control_operation_store::has_pending(connection.as_ref())? {
+            return Err(MlsClientError::new(
+                "an MLS control message is awaiting review; approve or reject it before advancing group state",
+            ));
+        }
 
+        control_operation_store::reject_application_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
         key_package_store::reject_application_operation_id_reuse(
             connection.as_ref(),
             operation_id,
@@ -2044,6 +2609,330 @@ mod tests {
             bob.process_application_message(&following)
                 .expect("process following generation"),
             b"following authenticated message"
+        );
+    }
+
+    fn create_persistent_two_member_group(
+        alice_identity: &'static [u8],
+        bob_identity: &'static [u8],
+    ) -> (
+        TestProfileDirectory,
+        TestProfileDirectory,
+        PersistentMlsClient,
+        PersistentMlsClient,
+        MlsCredentialPin,
+        MlsCredentialPin,
+    ) {
+        let alice_directory = TestProfileDirectory::new();
+        let bob_directory = TestProfileDirectory::new();
+        let mut alice = PersistentMlsClient::open_with_key(
+            alice_directory.path(),
+            alice_identity,
+            &TEST_PROFILE_KEY,
+        )
+        .expect("create persistent Alice");
+        let mut bob = PersistentMlsClient::open_with_key(
+            bob_directory.path(),
+            bob_identity,
+            &TEST_PROFILE_KEY,
+        )
+        .expect("create persistent Bob");
+
+        let alice_pin = alice.credential_pin().expect("Alice credential pin");
+        let bob_pin = bob.credential_pin().expect("Bob credential pin");
+        let key_package = match bob
+            .create_key_package_idempotent(OperationId::from_bytes([0xb1; 16]))
+            .expect("create Bob KeyPackage")
+        {
+            OperationOutcome::Pending(bytes) => bytes,
+            other => panic!("new KeyPackage must be pending, got {other:?}"),
+        };
+        let invitation = match alice
+            .create_group_and_invite_idempotent(
+                OperationId::from_bytes([0xb2; 16]),
+                &key_package,
+                &bob_pin,
+            )
+            .expect("create Alice invitation")
+        {
+            OperationOutcome::Pending(invitation) => invitation,
+            other => panic!("new group invitation must be pending, got {other:?}"),
+        };
+        bob.join_group_idempotent(
+            OperationId::from_bytes([0xb3; 16]),
+            &invitation.welcome,
+            &alice_pin,
+        )
+        .expect("Bob joins Alice group");
+        alice
+            .mark_group_invitation_delivered(OperationId::from_bytes([0xb2; 16]))
+            .expect("acknowledge invitation delivery");
+        (
+            alice_directory,
+            bob_directory,
+            alice,
+            bob,
+            alice_pin,
+            bob_pin,
+        )
+    }
+
+    #[test]
+    fn inbound_control_proposal_and_commit_survive_restart_and_require_approval() {
+        let (_alice_directory, bob_directory, mut alice, mut bob, alice_pin, _bob_pin) =
+            create_persistent_two_member_group(b"alice-control-commit", b"bob-control-commit");
+
+        let bob_leaf_index = alice
+            .group
+            .as_ref()
+            .expect("Alice group")
+            .members()
+            .find(|member| member.credential.serialized_content() == b"bob-control-commit")
+            .map(|member| member.index)
+            .expect("find Bob's authenticated group leaf");
+        let proposal_bytes = alice
+            .with_group_transaction(|group, provider, signer| {
+                let (proposal, _) = group
+                    .propose_remove_member(provider, signer, bob_leaf_index)
+                    .map_err(MlsClientError::new)?;
+                proposal.to_bytes().map_err(MlsClientError::new)
+            })
+            .expect("create signed Remove proposal");
+
+        let proposal_operation_id = OperationId::from_bytes([0xb4; 16]);
+        let generation_before_proposal = bob
+            .local_state_generation()
+            .expect("Bob generation before Proposal");
+        let proposal_review = match bob
+            .process_inbound_control_message_idempotent(
+                proposal_operation_id,
+                &proposal_bytes,
+                &alice_pin,
+            )
+            .expect("authenticate and journal Remove proposal")
+        {
+            OperationOutcome::Pending(review) => review,
+            other => panic!("new control Proposal must be pending, got {other:?}"),
+        };
+        assert_eq!(proposal_review.kind, MlsControlMessageKind::Proposal);
+        assert_eq!(proposal_review.source_epoch, 1);
+        assert_eq!(proposal_review.proposals.len(), 1);
+        assert_eq!(proposal_review.proposals[0].proposal_type, "Remove");
+        assert!(proposal_review.proposals[0]
+            .removed_member_leaf_index
+            .is_some());
+        assert_eq!(
+            bob.local_state_generation()
+                .expect("Bob generation after Proposal processing"),
+            generation_before_proposal + 1
+        );
+        assert!(
+            !bob.group
+                .as_ref()
+                .expect("Bob group")
+                .has_pending_proposals(),
+            "a Proposal awaiting review must not enter OpenMLS's proposal queue"
+        );
+        assert_eq!(
+            bob.process_inbound_control_message_idempotent(
+                proposal_operation_id,
+                &proposal_bytes,
+                &alice_pin,
+            )
+            .expect("retry Proposal processing"),
+            OperationOutcome::Pending(proposal_review.clone()),
+            "a retry must return the exact persisted review without processing the message again"
+        );
+        assert!(
+            bob.create_application_message(b"must wait for Proposal review")
+                .is_err(),
+            "group transitions must be blocked while a control review is pending"
+        );
+
+        drop(bob);
+        let mut bob = PersistentMlsClient::open_with_key(
+            bob_directory.path(),
+            b"bob-control-commit",
+            &TEST_PROFILE_KEY,
+        )
+        .expect("reopen Bob with pending Proposal review");
+        assert_eq!(
+            bob.recover_inbound_control_message(proposal_operation_id)
+                .expect("recover Proposal review after restart"),
+            OperationOutcome::Pending(proposal_review.clone())
+        );
+        bob.approve_inbound_control_message(proposal_operation_id)
+            .expect("approve Remove proposal");
+        assert!(
+            bob.group
+                .as_ref()
+                .expect("Bob group")
+                .has_pending_proposals(),
+            "approved Proposal must be stored in OpenMLS's pending proposal queue"
+        );
+        assert_eq!(
+            bob.recover_inbound_control_message(proposal_operation_id)
+                .expect("recover approved Proposal tombstone"),
+            OperationOutcome::AlreadyCompleted
+        );
+        assert!(
+            bob.reject_inbound_proposal(proposal_operation_id).is_err(),
+            "an approved Proposal cannot subsequently be rejected"
+        );
+        assert!(
+            bob.create_application_message_idempotent(
+                proposal_operation_id,
+                b"operation ID cross-kind conflict",
+            )
+            .is_err(),
+            "control operation IDs cannot be reused for application messages"
+        );
+
+        // Alice commits the approved Remove proposal. The Bob-side staged
+        // Commit is durable before user approval and is not merged yet.
+        let commit_bytes = alice
+            .with_group_transaction(|group, provider, signer| {
+                let (commit, _, _) = group
+                    .commit_to_pending_proposals(provider, signer)
+                    .map_err(MlsClientError::new)?;
+                group
+                    .merge_pending_commit(provider)
+                    .map_err(MlsClientError::new)?;
+                commit.to_bytes().map_err(MlsClientError::new)
+            })
+            .expect("commit approved Remove proposal");
+        let commit_operation_id = OperationId::from_bytes([0xb5; 16]);
+        let generation_before_commit = bob
+            .local_state_generation()
+            .expect("Bob generation before Commit");
+        let commit_review = match bob
+            .process_inbound_control_message_idempotent(
+                commit_operation_id,
+                &commit_bytes,
+                &alice_pin,
+            )
+            .expect("authenticate and stage Remove Commit")
+        {
+            OperationOutcome::Pending(review) => review,
+            other => panic!("new control Commit must be pending, got {other:?}"),
+        };
+        assert_eq!(commit_review.kind, MlsControlMessageKind::Commit);
+        assert!(commit_review.self_removed);
+        let target_epoch = commit_review
+            .target_epoch
+            .expect("staged Commit has a target epoch");
+        assert_eq!(
+            bob.local_state_generation()
+                .expect("Bob generation after Commit staging"),
+            generation_before_commit + 1
+        );
+        assert!(
+            bob.reject_inbound_proposal(commit_operation_id).is_err(),
+            "a staged Commit cannot be rejected after its sender ratchet is consumed"
+        );
+
+        drop(bob);
+        let mut bob = PersistentMlsClient::open_with_key(
+            bob_directory.path(),
+            b"bob-control-commit",
+            &TEST_PROFILE_KEY,
+        )
+        .expect("reopen Bob with pending Commit review");
+        assert_eq!(
+            bob.recover_inbound_control_message(commit_operation_id)
+                .expect("recover staged Commit review after restart"),
+            OperationOutcome::Pending(commit_review.clone())
+        );
+        bob.approve_inbound_control_message(commit_operation_id)
+            .expect("approve staged Remove Commit");
+        assert_eq!(
+            bob.group
+                .as_ref()
+                .expect("Bob's inactive group")
+                .epoch()
+                .as_u64(),
+            target_epoch,
+            "approval must merge the exact staged Commit into the advertised epoch"
+        );
+        assert_eq!(
+            bob.recover_inbound_control_message(commit_operation_id)
+                .expect("recover approved Commit tombstone"),
+            OperationOutcome::AlreadyCompleted
+        );
+        assert!(
+            bob.approve_inbound_control_message(commit_operation_id)
+                .is_ok(),
+            "repeating an approved Commit operation must be idempotent"
+        );
+    }
+
+    #[test]
+    fn inbound_control_proposal_can_be_rejected_after_restart() {
+        let (_alice_directory, bob_directory, mut alice, mut bob, alice_pin, _bob_pin) =
+            create_persistent_two_member_group(b"alice-control-reject", b"bob-control-reject");
+
+        let bob_leaf_index = alice
+            .group
+            .as_ref()
+            .expect("Alice group")
+            .members()
+            .find(|member| member.credential.serialized_content() == b"bob-control-reject")
+            .map(|member| member.index)
+            .expect("find Bob's authenticated group leaf");
+        let proposal_bytes = alice
+            .with_group_transaction(|group, provider, signer| {
+                let (proposal, _) = group
+                    .propose_remove_member(provider, signer, bob_leaf_index)
+                    .map_err(MlsClientError::new)?;
+                proposal.to_bytes().map_err(MlsClientError::new)
+            })
+            .expect("create signed Remove proposal");
+
+        let operation_id = OperationId::from_bytes([0xb6; 16]);
+        let review = match bob
+            .process_inbound_control_message_idempotent(operation_id, &proposal_bytes, &alice_pin)
+            .expect("process authenticated Proposal")
+        {
+            OperationOutcome::Pending(review) => review,
+            other => panic!("new Proposal must be pending, got {other:?}"),
+        };
+        let generation_after_processing = bob
+            .local_state_generation()
+            .expect("generation after Proposal processing");
+        assert_eq!(review.kind, MlsControlMessageKind::Proposal);
+        drop(bob);
+
+        let mut bob = PersistentMlsClient::open_with_key(
+            bob_directory.path(),
+            b"bob-control-reject",
+            &TEST_PROFILE_KEY,
+        )
+        .expect("reopen Bob with pending Proposal");
+        assert_eq!(
+            bob.recover_inbound_control_message(operation_id)
+                .expect("recover pending Proposal"),
+            OperationOutcome::Pending(review)
+        );
+        bob.reject_inbound_proposal(operation_id)
+            .expect("reject standalone Proposal");
+        assert_eq!(
+            bob.local_state_generation()
+                .expect("generation after Proposal rejection"),
+            generation_after_processing + 1,
+            "the durable rejection tombstone advances the profile generation"
+        );
+        assert_eq!(
+            bob.recover_inbound_control_message(operation_id)
+                .expect("recover rejected Proposal tombstone"),
+            OperationOutcome::AlreadyCompleted
+        );
+        assert!(
+            bob.approve_inbound_control_message(operation_id).is_err(),
+            "a rejected Proposal cannot subsequently be approved"
+        );
+        assert!(
+            bob.reject_inbound_proposal(operation_id).is_ok(),
+            "repeating a Proposal rejection is idempotent"
         );
     }
 
