@@ -759,15 +759,16 @@ fn idempotent_mls_operations_persist_results_and_acknowledgement_order() {
 fn idempotent_key_package_is_recovered_and_tombstoned_when_welcome_consumes_it() {
     let alice_directory = TestDirectory::new();
     let bob_directory = TestDirectory::new();
-    let alice = open_profile(&alice_directory, b"alice-kp-idempotency")
-        .expect("create Alice profile");
-    let mut bob =
-        open_profile(&bob_directory, b"bob-kp-idempotency").expect("create Bob profile");
+    let alice =
+        open_profile(&alice_directory, b"alice-kp-idempotency").expect("create Alice profile");
+    let mut bob = open_profile(&bob_directory, b"bob-kp-idempotency").expect("create Bob profile");
 
     let alice_pin = alice.credential_pin().expect("Alice credential pin");
     let bob_pin = bob.credential_pin().expect("Bob credential pin");
     let operation_id = OperationId::from_bytes([0x6d; 16]);
-    let initial_generation = bob.local_state_generation().expect("initial Bob generation");
+    let initial_generation = bob
+        .local_state_generation()
+        .expect("initial Bob generation");
 
     let key_package = match bob
         .create_key_package_idempotent(operation_id)
@@ -777,7 +778,8 @@ fn idempotent_key_package_is_recovered_and_tombstoned_when_welcome_consumes_it()
         other => panic!("new KeyPackage operation must be pending, got {other:?}"),
     };
     assert_eq!(
-        bob.local_state_generation().expect("Bob generation after creation"),
+        bob.local_state_generation()
+            .expect("Bob generation after creation"),
         initial_generation + 1
     );
     assert_eq!(
@@ -786,14 +788,14 @@ fn idempotent_key_package_is_recovered_and_tombstoned_when_welcome_consumes_it()
         OperationOutcome::Pending(key_package.clone())
     );
     assert_eq!(
-        bob.local_state_generation().expect("Bob generation after retry"),
+        bob.local_state_generation()
+            .expect("Bob generation after retry"),
         initial_generation + 1,
         "an idempotent KeyPackage retry must not generate another one-time key"
     );
 
     drop(bob);
-    let mut bob =
-        open_profile(&bob_directory, b"bob-kp-idempotency").expect("reopen Bob profile");
+    let mut bob = open_profile(&bob_directory, b"bob-kp-idempotency").expect("reopen Bob profile");
     assert_eq!(
         bob.recover_key_package_operation(operation_id)
             .expect("recover pending KeyPackage after restart"),
@@ -807,9 +809,8 @@ fn idempotent_key_package_is_recovered_and_tombstoned_when_welcome_consumes_it()
     // OpenMLS consumes the ordinary KeyPackage during Welcome staging, before
     // this local inviter-pin check. The consumption tombstone must commit with
     // the same transaction, even though the application rejects the inviter.
-    let mismatched_inviter =
-        MlsCredentialPin::new(b"not-alice", alice_pin.signature_public_key())
-            .expect("construct mismatched inviter pin");
+    let mismatched_inviter = MlsCredentialPin::new(b"not-alice", alice_pin.signature_public_key())
+        .expect("construct mismatched inviter pin");
     assert!(
         bob.join_group(&invitation.welcome, &mismatched_inviter)
             .is_err(),
@@ -851,7 +852,9 @@ fn existing_profile_initializes_key_package_registry_without_rebuilding_ledger()
     let identity = b"legacy-key-package-registry-profile";
     let generation = {
         let client = open_profile(&directory, identity).expect("create profile");
-        client.local_state_generation().expect("initial profile generation")
+        client
+            .local_state_generation()
+            .expect("initial profile generation")
     };
 
     // Model a profile written by the previous runtime version: its application
@@ -885,7 +888,9 @@ fn existing_profile_initializes_key_package_registry_without_rebuilding_ledger()
     // the original operation ledger and committed generation remain intact.
     let reopened = open_profile(&directory, identity).expect("reopen and migrate old profile");
     assert_eq!(
-        reopened.local_state_generation().expect("profile generation after migration"),
+        reopened
+            .local_state_generation()
+            .expect("profile generation after migration"),
         generation
     );
     drop(reopened);
