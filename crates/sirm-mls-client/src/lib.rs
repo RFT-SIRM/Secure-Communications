@@ -736,6 +736,249 @@ where
 /// committed in one SQLite transaction. These APIs are intentionally limited
 /// to the persistent client; the in-memory test client has no durable ledger.
 impl MlsClient<SqliteMlsProvider> {
+    /// Create the initial MLS group and persist its exact invitation outbox
+    /// under a caller-supplied cryptographically random operation ID.
+    ///
+    /// Repeating the same ID with the same KeyPackage and peer pin returns the
+    /// exact stored Commit/Welcome pair after restart without creating another
+    /// group or advancing the local generation. Reusing the ID with a different
+    /// request is rejected.
+    ///
+    /// Use the operation ID's lowercase hexadecimal form as the relay
+    /// Idempotency-Key when sending the Welcome. Once the relay accepts it,
+    /// call `mark_group_creation_welcome_delivered` with that mailbox ID and
+    /// receipt sequence to retire the outbox result while retaining its tombstone.
+    pub fn create_group_and_invite_idempotent(
+        &mut self,
+        operation_id: OperationId,
+        key_package: &[u8],
+        expected_peer: &MlsCredentialPin,
+    ) -> Result<OperationOutcome<Invitation>> {
+        validate_wire_size(key_package)?;
+        let commitment =
+            group_creation_store::request_commitment(&self.identity, key_package, expected_peer);
+        self.with_idempotent_group_creation_operation(
+            operation_id,
+            commitment,
+            key_package,
+            expected_peer,
+        )
+    }
+
+    /// Recover the exact pending Commit/Welcome pair after process restart.
+    ///
+    /// The method never rebuilds the group. After the Welcome is accepted by
+    /// the relay and acknowledged through `mark_group_creation_welcome_delivered`,
+    /// recovery returns `AlreadyCompleted` instead of redelivering the result.
+    pub fn recover_group_creation_invitation(
+        &self,
+        operation_id: OperationId,
+    ) -> Result<OperationOutcome<Invitation>> {
+        self.with_operation_ledger_transaction(|connection| {
+            let record = group_creation_store::get(connection, operation_id)?
+                .ok_or_else(|| {
+                    MlsClientError::new("group-creation invitation is not in the ledger")
+                })?;
+            let current_generation = self.provider.state_generation()?;
+            if record.generation > current_generation {
+                return Err(MlsClientError::new(
+                    "group-creation operation generation is ahead of the profile generation",
+                ));
+            }
+            if record.completed {
+                Ok(OperationOutcome::AlreadyCompleted)
+            } else {
+                Ok(OperationOutcome::Pending(record.invitation.ok_or_else(
+                    || {
+                        MlsClientError::new(
+                            "pending group-creation operation has no recoverable invitation",
+                        )
+                    },
+                )?))
+            }
+        })
+    }
+
+    /// Retire the durable Welcome outbox only after relay acceptance.
+    ///
+    /// Pass the mailbox ID of the actual Welcome destination and the sequence
+    /// from `RelayClient::send_envelope`. Repeating the same receipt is safe;
+    /// a conflicting receipt is rejected.
+    pub fn mark_group_creation_welcome_delivered(
+        &self,
+        operation_id: OperationId,
+        mailbox_id: &str,
+        relay_sequence: u64,
+    ) -> Result<()> {
+        self.with_operation_ledger_transaction(|connection| {
+            group_creation_store::mark_welcome_delivery_accepted(
+                connection,
+                operation_id,
+                mailbox_id,
+                relay_sequence,
+            )
+        })
+    }
+
+    fn with_idempotent_group_creation_operation(
+        &mut self,
+        operation_id: OperationId,
+        request_commitment: [u8; 32],
+        key_package_bytes: &[u8],
+        expected_peer: &MlsCredentialPin,
+    ) -> Result<OperationOutcome<Invitation>> {
+        let connection = self
+            .transaction_connection
+            .clone()
+            .ok_or_else(|| {
+                MlsClientError::new("persistent group-creation ledger is unavailable")
+            })?;
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(MlsClientError::new)?;
+
+        if let Some(record) = group_creation_store::get(connection.as_ref(), operation_id)? {
+            if record.request_commitment != request_commitment {
+                return Err(MlsClientError::new(
+                    "group-creation operation ID was reused with a different KeyPackage or peer pin",
+                ));
+            }
+            if record.generation > self.provider.state_generation()? {
+                return Err(MlsClientError::new(
+                    "group-creation operation generation is ahead of the profile generation",
+                ));
+            }
+            let outcome = if record.completed {
+                OperationOutcome::AlreadyCompleted
+            } else {
+                OperationOutcome::Pending(record.invitation.ok_or_else(|| {
+                    MlsClientError::new(
+                        "pending group-creation operation has no recoverable invitation",
+                    )
+                })?)
+            };
+            transaction.commit().map_err(MlsClientError::new)?;
+            return Ok(outcome);
+        }
+
+        if self.group.is_some() {
+            return Err(MlsClientError::new(
+                "client already belongs to an MLS group",
+            ));
+        }
+        group_creation_store::reject_application_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
+        group_creation_store::reject_key_package_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
+        group_creation_store::reject_welcome_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
+        if operation_store::get(connection.as_ref(), operation_id)?.is_some()
+            || key_package_store::get(connection.as_ref(), operation_id)?.is_some()
+            || welcome_store::get(connection.as_ref(), operation_id)?.is_some()
+        {
+            return Err(MlsClientError::new(
+                "MLS operation ID is already used by another operation kind",
+            ));
+        }
+
+        let operation_result = (|| {
+            let peer_key_package_in = KeyPackageIn::tls_deserialize_exact(key_package_bytes)
+                .map_err(MlsClientError::new)?;
+            let peer_key_package = peer_key_package_in
+                .validate(self.provider.crypto(), ProtocolVersion::Mls10)
+                .map_err(MlsClientError::new)?;
+            if peer_key_package.ciphersuite() != CIPHERSUITE {
+                return Err(MlsClientError::new(
+                    "peer KeyPackage uses an unsupported ciphersuite",
+                ));
+            }
+            let peer_leaf = peer_key_package.leaf_node();
+            if peer_leaf.credential().serialized_content() != expected_peer.identity()
+                || peer_leaf.signature_key().as_slice() != expected_peer.signature_public_key()
+            {
+                return Err(MlsClientError::new(
+                    "peer KeyPackage credential does not match the trusted identity and signing-key pin",
+                ));
+            }
+
+            let config = MlsGroupCreateConfig::builder()
+                .ciphersuite(CIPHERSUITE)
+                .use_ratchet_tree_extension(true)
+                .build();
+            let mut group = MlsGroup::new(
+                &self.provider,
+                &self.signature_keys,
+                &config,
+                self.credential.clone(),
+            )
+            .map_err(MlsClientError::new)?;
+
+            let (commit, welcome, _) = group
+                .add_members(
+                    &self.provider,
+                    &self.signature_keys,
+                    std::slice::from_ref(&peer_key_package),
+                )
+                .map_err(MlsClientError::new)?;
+            group
+                .merge_pending_commit(&self.provider)
+                .map_err(MlsClientError::new)?;
+
+            let commit = commit.to_bytes().map_err(MlsClientError::new)?;
+            let welcome = welcome
+                .tls_serialize_detached()
+                .map_err(MlsClientError::new)?;
+            validate_wire_size(&commit)?;
+            validate_wire_size(&welcome)?;
+            let invitation = Invitation { commit, welcome };
+
+            self.persist_metadata(Some(&group))?;
+            let generation = advance_profile_generation(connection.as_ref())?;
+            group_creation_store::insert_pending(
+                connection.as_ref(),
+                operation_id,
+                request_commitment,
+                &invitation,
+                generation,
+            )?;
+            Ok((invitation, group))
+        })();
+
+        let (invitation, group) = match operation_result {
+            Ok(value) => value,
+            Err(error) => {
+                return match transaction.rollback() {
+                    Ok(()) => Err(error),
+                    Err(rollback_error) => Err(MlsClientError::new(format!(
+                        "{error}; group-creation transaction rollback failed: {rollback_error}"
+                    ))),
+                };
+            }
+        };
+        let group_id = group.group_id().clone();
+        match transaction.commit() {
+            Ok(()) => {
+                self.group = Some(group);
+                Ok(OperationOutcome::Pending(invitation))
+            }
+            Err(commit_error) => {
+                let commit_error = MlsClientError::new(commit_error);
+                self.restore_group(&group_id).map_err(|restore_error| {
+                    MlsClientError::new(format!(
+                        "{commit_error}; persisted newly-created MLS group could not be reloaded: {restore_error}"
+                    ))
+                })?;
+                Err(commit_error)
+            }
+        }
+    }
+
     /// Generate one KeyPackage under a caller-supplied cryptographically random
     /// operation ID and retain its exact public bytes until OpenMLS consumes the
     /// matching private KeyPackage while staging a Welcome.
