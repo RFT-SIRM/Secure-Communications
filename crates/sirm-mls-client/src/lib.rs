@@ -12,6 +12,7 @@ use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_traits::storage::StorageProvider as StorageProviderTrait;
 use openmls_traits::OpenMlsProvider as OpenMlsProviderTrait;
 use rusqlite::Connection;
+use zeroize::Zeroizing;
 
 pub mod anchor;
 mod key_package_store;
@@ -40,6 +41,7 @@ pub const MAX_MLS_MESSAGE_BYTES: usize = 256 * 1024;
 pub const MAX_APPLICATION_MESSAGE_BYTES: usize = 128 * 1024;
 
 const MAX_IDENTITY_BYTES: usize = 128;
+const MAX_STAGED_KEY_PACKAGE_BUNDLE_BYTES: usize = 64 * 1024;
 
 /// Error returned by the experimental MLS client boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]
