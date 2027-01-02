@@ -222,9 +222,7 @@ pub(crate) fn insert(
             "credential-rotation group ID must contain 1..=256 bytes",
         ));
     }
-    if operation.old_signing_public_key.len() != 32
-        || operation.new_signing_public_key.len() != 32
-    {
+    if operation.old_signing_public_key.len() != 32 || operation.new_signing_public_key.len() != 32 {
         return Err(MlsClientError::new(
             "credential-rotation signing public keys must contain exactly 32 bytes",
         ));
