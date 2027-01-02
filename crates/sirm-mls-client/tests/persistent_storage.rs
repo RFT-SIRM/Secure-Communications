@@ -752,6 +752,96 @@ fn idempotent_mls_operations_persist_results_and_acknowledgement_order() {
 }
 
 #[test]
+fn idempotent_key_package_is_recovered_and_tombstoned_when_welcome_consumes_it() {
+    let alice_directory = TestDirectory::new();
+    let bob_directory = TestDirectory::new();
+    let alice = open_profile(&alice_directory, b"alice-kp-idempotency")
+        .expect("create Alice profile");
+    let mut bob =
+        open_profile(&bob_directory, b"bob-kp-idempotency").expect("create Bob profile");
+
+    let alice_pin = alice.credential_pin().expect("Alice credential pin");
+    let bob_pin = bob.credential_pin().expect("Bob credential pin");
+    let operation_id = OperationId::from_bytes([0x6d; 16]);
+    let initial_generation = bob.local_state_generation().expect("initial Bob generation");
+
+    let key_package = match bob
+        .create_key_package_idempotent(operation_id)
+        .expect("create idempotent KeyPackage")
+    {
+        OperationOutcome::Pending(bytes) => bytes,
+        other => panic!("new KeyPackage operation must be pending, got {other:?}"),
+    };
+    assert_eq!(
+        bob.local_state_generation().expect("Bob generation after creation"),
+        initial_generation + 1
+    );
+    assert_eq!(
+        bob.create_key_package_idempotent(operation_id)
+            .expect("retry KeyPackage creation"),
+        OperationOutcome::Pending(key_package.clone())
+    );
+    assert_eq!(
+        bob.local_state_generation().expect("Bob generation after retry"),
+        initial_generation + 1,
+        "an idempotent KeyPackage retry must not generate another one-time key"
+    );
+
+    drop(bob);
+    let mut bob =
+        open_profile(&bob_directory, b"bob-kp-idempotency").expect("reopen Bob profile");
+    assert_eq!(
+        bob.recover_key_package_operation(operation_id)
+            .expect("recover pending KeyPackage after restart"),
+        OperationOutcome::Pending(key_package.clone())
+    );
+
+    let invitation = alice
+        .create_group_and_invite(&key_package, &bob_pin)
+        .expect("create Welcome for Bob's KeyPackage");
+
+    // OpenMLS consumes the ordinary KeyPackage during Welcome staging, before
+    // this local inviter-pin check. The consumption tombstone must commit with
+    // the same transaction, even though the application rejects the inviter.
+    let mismatched_inviter =
+        MlsCredentialPin::new(b"not-alice", alice_pin.signature_public_key())
+            .expect("construct mismatched inviter pin");
+    assert!(
+        bob.join_group(&invitation.welcome, &mismatched_inviter)
+            .is_err(),
+        "the mismatched inviter pin must reject group import"
+    );
+    assert_eq!(
+        bob.recover_key_package_operation(operation_id)
+            .expect("read consumed KeyPackage status"),
+        OperationOutcome::AlreadyCompleted
+    );
+    let consumed_generation = bob
+        .local_state_generation()
+        .expect("generation after Welcome staging");
+    assert_eq!(
+        bob.create_key_package_idempotent(operation_id)
+            .expect("retry consumed KeyPackage operation"),
+        OperationOutcome::AlreadyCompleted,
+        "a consumed one-time KeyPackage must not be regenerated"
+    );
+    assert_eq!(
+        bob.local_state_generation()
+            .expect("generation after consumed retry"),
+        consumed_generation
+    );
+
+    drop(bob);
+    let bob = open_profile(&bob_directory, b"bob-kp-idempotency")
+        .expect("reopen profile after rejected Welcome");
+    assert_eq!(
+        bob.recover_key_package_operation(operation_id)
+            .expect("recover consumed tombstone after restart"),
+        OperationOutcome::AlreadyCompleted
+    );
+}
+
+#[test]
 fn relay_delivery_operation_id_is_domain_separated_and_canonical() {
     let first = RelayDeliveryId::from_mailbox_id("00112233445566778899aabbccddeeff", 5)
         .expect("construct delivery from canonical mailbox ID");
