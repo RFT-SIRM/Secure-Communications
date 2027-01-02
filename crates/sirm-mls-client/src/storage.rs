@@ -209,6 +209,7 @@ impl SqliteMlsProvider {
         // The operation ledger lives in the same SQLCipher database as OpenMLS
         // state and is created idempotently for both new and existing profiles.
         crate::operation_store::initialize(&connection)?;
+        crate::key_package_store::initialize(&connection)?;
 
         let connection = Rc::new(connection);
         let storage = SqliteStorageProvider::<SqliteJsonCodec, SharedConnection>::new(

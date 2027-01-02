@@ -4,7 +4,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use sirm_mls_client::{
     MlsCredentialPin, OperationId, OperationOutcome, PersistentMlsClient, RelayDeliveryId,
 };
@@ -749,6 +749,183 @@ fn idempotent_mls_operations_persist_results_and_acknowledgement_order() {
             .expect("completed outbound tombstone"),
         OperationOutcome::AlreadyCompleted
     );
+    assert!(
+        alice.create_key_package_idempotent(outbound_id).is_err(),
+        "one operation ID cannot be reused across application and KeyPackage operation kinds"
+    );
+}
+
+#[test]
+fn idempotent_key_package_is_recovered_and_tombstoned_when_welcome_consumes_it() {
+    let alice_directory = TestDirectory::new();
+    let bob_directory = TestDirectory::new();
+    let mut alice =
+        open_profile(&alice_directory, b"alice-kp-idempotency").expect("create Alice profile");
+    let mut bob = open_profile(&bob_directory, b"bob-kp-idempotency").expect("create Bob profile");
+
+    let alice_pin = alice.credential_pin().expect("Alice credential pin");
+    let bob_pin = bob.credential_pin().expect("Bob credential pin");
+    let operation_id = OperationId::from_bytes([0x6d; 16]);
+    let initial_generation = bob
+        .local_state_generation()
+        .expect("initial Bob generation");
+
+    let key_package = match bob
+        .create_key_package_idempotent(operation_id)
+        .expect("create idempotent KeyPackage")
+    {
+        OperationOutcome::Pending(bytes) => bytes,
+        other => panic!("new KeyPackage operation must be pending, got {other:?}"),
+    };
+    assert_eq!(
+        bob.local_state_generation()
+            .expect("Bob generation after creation"),
+        initial_generation + 1
+    );
+    assert_eq!(
+        bob.create_key_package_idempotent(operation_id)
+            .expect("retry KeyPackage creation"),
+        OperationOutcome::Pending(key_package.clone())
+    );
+    assert_eq!(
+        bob.local_state_generation()
+            .expect("Bob generation after retry"),
+        initial_generation + 1,
+        "an idempotent KeyPackage retry must not generate another one-time key"
+    );
+
+    drop(bob);
+    let mut bob = open_profile(&bob_directory, b"bob-kp-idempotency").expect("reopen Bob profile");
+    assert_eq!(
+        bob.recover_key_package_operation(operation_id)
+            .expect("recover pending KeyPackage after restart"),
+        OperationOutcome::Pending(key_package.clone())
+    );
+
+    let invitation = alice
+        .create_group_and_invite(&key_package, &bob_pin)
+        .expect("create Welcome for Bob's KeyPackage");
+
+    // OpenMLS consumes the ordinary KeyPackage during Welcome staging, before
+    // this local inviter-pin check. The consumption tombstone must commit with
+    // the same transaction, even though the application rejects the inviter.
+    let mismatched_inviter = MlsCredentialPin::new(b"not-alice", alice_pin.signature_public_key())
+        .expect("construct mismatched inviter pin");
+    assert!(
+        bob.join_group(&invitation.welcome, &mismatched_inviter)
+            .is_err(),
+        "the mismatched inviter pin must reject group import"
+    );
+    assert_eq!(
+        bob.recover_key_package_operation(operation_id)
+            .expect("read consumed KeyPackage status"),
+        OperationOutcome::AlreadyCompleted
+    );
+    let consumed_generation = bob
+        .local_state_generation()
+        .expect("generation after Welcome staging");
+    assert_eq!(
+        bob.create_key_package_idempotent(operation_id)
+            .expect("retry consumed KeyPackage operation"),
+        OperationOutcome::AlreadyCompleted,
+        "a consumed one-time KeyPackage must not be regenerated"
+    );
+    assert_eq!(
+        bob.local_state_generation()
+            .expect("generation after consumed retry"),
+        consumed_generation
+    );
+
+    drop(bob);
+    let bob = open_profile(&bob_directory, b"bob-kp-idempotency")
+        .expect("reopen profile after rejected Welcome");
+    assert_eq!(
+        bob.recover_key_package_operation(operation_id)
+            .expect("recover consumed tombstone after restart"),
+        OperationOutcome::AlreadyCompleted
+    );
+}
+
+#[test]
+fn existing_profile_initializes_key_package_registry_without_rebuilding_ledger() {
+    let directory = TestDirectory::new();
+    let identity = b"legacy-key-package-registry-profile";
+    let generation = {
+        let client = open_profile(&directory, identity).expect("create profile");
+        client
+            .local_state_generation()
+            .expect("initial profile generation")
+    };
+
+    // Model a profile written by the previous runtime version: its application
+    // operation ledger exists, but it has no KeyPackage operation table/triggers.
+    {
+        let canonical_directory =
+            fs::canonicalize(directory.path()).expect("canonicalize profile directory");
+        let database = canonical_directory.join("mls-state.sqlite3");
+        let connection = Connection::open_with_flags(
+            database,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .expect("open existing SQLCipher profile");
+        let key_hex = TEST_STORAGE_KEY
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        connection
+            .execute_batch(&format!("PRAGMA key = \"x'{key_hex}'\";"))
+            .expect("key existing SQLCipher profile");
+        connection
+            .execute_batch(
+                "DROP TRIGGER IF EXISTS sirm_mls_key_package_operation_id_unique;
+                 DROP TRIGGER IF EXISTS sirm_mls_application_operation_id_unique;
+                 DROP TABLE IF EXISTS sirm_mls_key_package_operations;",
+            )
+            .expect("remove only the newly introduced KeyPackage registry");
+    }
+
+    // Opening the old profile recreates the new table and cross-kind guards;
+    // the original operation ledger and committed generation remain intact.
+    let reopened = open_profile(&directory, identity).expect("reopen and migrate old profile");
+    assert_eq!(
+        reopened
+            .local_state_generation()
+            .expect("profile generation after migration"),
+        generation
+    );
+    drop(reopened);
+
+    let canonical_directory =
+        fs::canonicalize(directory.path()).expect("canonicalize migrated profile directory");
+    let connection = Connection::open_with_flags(
+        canonical_directory.join("mls-state.sqlite3"),
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .expect("open migrated SQLCipher profile for schema assertions");
+    let key_hex = TEST_STORAGE_KEY
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    connection
+        .execute_batch(&format!("PRAGMA key = \"x'{key_hex}'\";"))
+        .expect("key migrated SQLCipher profile");
+    for name in [
+        "sirm_mls_operations",
+        "sirm_mls_key_package_operations",
+        "sirm_mls_key_package_operation_id_unique",
+        "sirm_mls_application_operation_id_unique",
+    ] {
+        let exists = connection
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE name = ?1",
+                [name],
+                |_| Ok(()),
+            )
+            .optional()
+            .expect("query migrated schema")
+            .is_some();
+        assert!(exists, "migrated profile is missing {name}");
+    }
 }
 
 #[test]

@@ -9,10 +9,12 @@ use std::{fmt, path::Path, rc::Rc};
 use openmls::prelude::{tls_codec::*, *};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
+use openmls_traits::storage::StorageProvider as StorageProviderTrait;
 use openmls_traits::OpenMlsProvider as OpenMlsProviderTrait;
 use rusqlite::Connection;
 
 pub mod anchor;
+mod key_package_store;
 mod operation_store;
 pub mod operations;
 pub mod relay;
@@ -467,14 +469,40 @@ where
             let config = MlsGroupJoinConfig::builder()
                 .use_ratchet_tree_extension(true)
                 .build();
-            // The pinned OpenMLS staging path can consume the one-time
-            // KeyPackage before all Welcome checks finish. Return the staging
-            // result as a value so the SQLite transaction commits that
-            // consumption even when staging itself reports an error.
-            Ok(
+            // Snapshot every KeyPackage reference carried by this Welcome.
+            // OpenMLS may delete the matching private bundle during staging,
+            // before later Welcome or inviter-pin validation completes.
+            let key_package_refs = welcome
+                .secrets()
+                .iter()
+                .map(|secret| secret.new_member().clone())
+                .collect::<Vec<_>>();
+
+            // Keep the staging result nested so one-time KeyPackage consumption
+            // and its durable operation tombstone commit even when a later
+            // Welcome check rejects the staged result.
+            let staged_result =
                 StagedWelcome::new_from_welcome(&self.provider, &config, welcome, None)
-                    .map_err(MlsClientError::new),
-            )
+                    .map_err(MlsClientError::new);
+
+            if let Some(connection) = self.transaction_connection.as_ref() {
+                for key_package_ref in &key_package_refs {
+                    let package_remains = self
+                        .provider
+                        .storage()
+                        .key_package::<_, openmls::key_packages::KeyPackageBundle>(key_package_ref)
+                        .map_err(MlsClientError::new)?
+                        .is_some();
+                    if !package_remains {
+                        key_package_store::mark_consumed_by_ref(
+                            connection.as_ref(),
+                            key_package_ref.as_slice(),
+                        )?;
+                    }
+                }
+            }
+
+            Ok(staged_result)
         })?;
         let staged = staged?;
 
@@ -697,6 +725,124 @@ where
 /// committed in one SQLite transaction. These APIs are intentionally limited
 /// to the persistent client; the in-memory test client has no durable ledger.
 impl MlsClient<SqliteMlsProvider> {
+    /// Generate one KeyPackage under a caller-supplied cryptographically random
+    /// operation ID and retain its exact public bytes until OpenMLS consumes the
+    /// matching private KeyPackage while staging a Welcome.
+    ///
+    /// An identical retry returns the exact same public bytes without generating
+    /// another one-time private key or advancing profile generation. After the
+    /// matching Welcome consumes the private bundle, retries return
+    /// `AlreadyCompleted` and never recreate that KeyPackage.
+    pub fn create_key_package_idempotent(
+        &mut self,
+        operation_id: OperationId,
+    ) -> Result<OperationOutcome<Vec<u8>>> {
+        let request_commitment = key_package_store::request_commitment(&self.identity);
+        self.with_key_package_creation_transaction(operation_id, request_commitment)
+    }
+
+    /// Recover the status of a previously created one-time KeyPackage by its
+    /// operation ID, including after the profile has been reopened.
+    pub fn recover_key_package_operation(
+        &self,
+        operation_id: OperationId,
+    ) -> Result<OperationOutcome<Vec<u8>>> {
+        self.with_operation_ledger_transaction(|connection| {
+            let record = key_package_store::get(connection, operation_id)?
+                .ok_or_else(|| MlsClientError::new("KeyPackage operation is not in the ledger"))?;
+            let current_generation = self.provider.state_generation()?;
+            if record.generation > current_generation {
+                return Err(MlsClientError::new(
+                    "KeyPackage operation generation is ahead of the profile generation",
+                ));
+            }
+            if record.consumed {
+                Ok(OperationOutcome::AlreadyCompleted)
+            } else {
+                Ok(OperationOutcome::Pending(record.result.ok_or_else(
+                    || {
+                        MlsClientError::new(
+                            "pending KeyPackage operation has no recoverable result",
+                        )
+                    },
+                )?))
+            }
+        })
+    }
+
+    fn with_key_package_creation_transaction(
+        &mut self,
+        operation_id: OperationId,
+        request_commitment: [u8; 32],
+    ) -> Result<OperationOutcome<Vec<u8>>> {
+        let connection = self
+            .transaction_connection
+            .clone()
+            .ok_or_else(|| MlsClientError::new("persistent KeyPackage ledger is unavailable"))?;
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(MlsClientError::new)?;
+
+        if let Some(record) = key_package_store::get(connection.as_ref(), operation_id)? {
+            if record.request_commitment != request_commitment {
+                return Err(MlsClientError::new(
+                    "KeyPackage operation ID was reused with a different request",
+                ));
+            }
+            let current_generation = self.provider.state_generation()?;
+            if record.generation > current_generation {
+                return Err(MlsClientError::new(
+                    "KeyPackage operation generation is ahead of the profile generation",
+                ));
+            }
+            let outcome = if record.consumed {
+                OperationOutcome::AlreadyCompleted
+            } else {
+                OperationOutcome::Pending(record.result.ok_or_else(|| {
+                    MlsClientError::new("pending KeyPackage operation has no recoverable result")
+                })?)
+            };
+            transaction.commit().map_err(MlsClientError::new)?;
+            return Ok(outcome);
+        }
+
+        if operation_store::get(connection.as_ref(), operation_id)?.is_some() {
+            return Err(MlsClientError::new(
+                "MLS operation ID is already used by an application-message operation",
+            ));
+        }
+
+        let bundle = KeyPackage::builder()
+            .build(
+                CIPHERSUITE,
+                &self.provider,
+                &self.signature_keys,
+                self.credential.clone(),
+            )
+            .map_err(MlsClientError::new)?;
+        let bytes = bundle
+            .key_package()
+            .tls_serialize_detached()
+            .map_err(MlsClientError::new)?;
+        validate_wire_size(&bytes)?;
+        let key_package_ref = bundle
+            .key_package()
+            .hash_ref(self.provider.crypto())
+            .map_err(MlsClientError::new)?;
+        let generation = advance_profile_generation(connection.as_ref())?;
+        key_package_store::insert(
+            connection.as_ref(),
+            operation_id,
+            request_commitment,
+            key_package_ref.as_slice(),
+            &bytes,
+            generation,
+        )?;
+
+        transaction.commit().map_err(MlsClientError::new)?;
+        Ok(OperationOutcome::Pending(bytes))
+    }
+
     /// Encrypt and persist one outbound application message under a caller-supplied
     /// cryptographically random operation ID.
     ///
@@ -985,6 +1131,10 @@ impl MlsClient<SqliteMlsProvider> {
             .unchecked_transaction()
             .map_err(MlsClientError::new)?;
 
+        key_package_store::reject_application_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
         if let Some(record) = operation_store::get(connection.as_ref(), operation_id)? {
             self.validate_operation_generation(&record)?;
             if record.kind != kind || record.request_commitment != request_commitment {
