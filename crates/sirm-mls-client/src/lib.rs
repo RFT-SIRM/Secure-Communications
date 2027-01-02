@@ -1238,6 +1238,10 @@ impl MlsClient<SqliteMlsProvider> {
             return Ok(outcome);
         }
 
+        welcome_store::reject_key_package_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
         if operation_store::get(connection.as_ref(), operation_id)?.is_some() {
             return Err(MlsClientError::new(
                 "MLS operation ID is already used by an application-message operation",
@@ -1564,6 +1568,10 @@ impl MlsClient<SqliteMlsProvider> {
             .map_err(MlsClientError::new)?;
 
         key_package_store::reject_application_operation_id_reuse(
+            connection.as_ref(),
+            operation_id,
+        )?;
+        welcome_store::reject_application_operation_id_reuse(
             connection.as_ref(),
             operation_id,
         )?;
