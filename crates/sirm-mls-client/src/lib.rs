@@ -2944,6 +2944,15 @@ impl MlsClient<SqliteMlsProvider> {
         operation_id: OperationId,
         plaintext: &[u8],
     ) -> Result<OperationOutcome<Vec<u8>>> {
+        self.create_application_message_idempotent_inner(operation_id, plaintext, None)
+    }
+
+    fn create_application_message_idempotent_inner(
+        &mut self,
+        operation_id: OperationId,
+        plaintext: &[u8],
+        peer_credential_acknowledgement: Option<OperationId>,
+    ) -> Result<OperationOutcome<Vec<u8>>> {
         if plaintext.len() > MAX_APPLICATION_MESSAGE_BYTES {
             return Err(MlsClientError::new(format!(
                 "application message exceeds {MAX_APPLICATION_MESSAGE_BYTES} bytes"
@@ -2963,6 +2972,7 @@ impl MlsClient<SqliteMlsProvider> {
             OperationKind::OutboundApplicationMessage,
             commitment,
             None,
+            peer_credential_acknowledgement,
             |group, provider, signer| {
                 let message = group
                     .create_message(provider, signer, plaintext)
