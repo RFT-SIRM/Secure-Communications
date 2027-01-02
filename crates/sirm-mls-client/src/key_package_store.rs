@@ -8,10 +8,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
-use crate::{
-    operations::OperationId,
-    MlsClientError, Result,
-};
+use crate::{operations::OperationId, MlsClientError, Result};
 
 const TABLE: &str = "sirm_mls_key_package_operations";
 
@@ -167,9 +164,7 @@ pub(crate) fn insert(
             ],
         )
         .map_err(|error| {
-            MlsClientError::new(format!(
-                "could not persist KeyPackage operation: {error}"
-            ))
+            MlsClientError::new(format!("could not persist KeyPackage operation: {error}"))
         })?;
     Ok(())
 }
