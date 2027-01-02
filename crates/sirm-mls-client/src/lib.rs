@@ -84,7 +84,11 @@ pub struct Invitation {
 /// contact-verification channel only after the commit is accepted by the relay.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MlsSigningCredentialRotation {
+    /// Stable caller-supplied ID that must accompany the Commit to the peer.
+    pub operation_id: OperationId,
+    /// Exact MLS self-update Commit bytes.
     pub commit: Vec<u8>,
+    /// New public signing pin installed by the Commit.
     pub credential_pin: MlsCredentialPin,
 }
 
@@ -942,6 +946,24 @@ impl MlsClient<SqliteMlsProvider> {
         let group = self.group.as_ref().ok_or_else(|| {
             MlsClientError::new("signing-credential rotation requires an active MLS group")
         })?;
+        if group.members().count() != 2 {
+            return Err(MlsClientError::new(
+                "signing-credential rotation currently requires a two-member MLS group",
+            ));
+        }
+        let own_leaf_index = group.own_leaf_index();
+        let mut peers = group.members().filter(|member| member.index != own_leaf_index);
+        let peer = peers.next().ok_or_else(|| {
+            MlsClientError::new("two-member MLS group has no remote peer")
+        })?;
+        if peers.next().is_some() {
+            return Err(MlsClientError::new(
+                "signing-credential rotation currently supports exactly one remote peer",
+            ));
+        }
+        let peer_identity = peer.credential.serialized_content().to_vec();
+        let peer_signing_public_key = peer.signature_key.clone();
+        let peer_pin = MlsCredentialPin::new(&peer_identity, &peer_signing_public_key)?;
         let group_id_object = group.group_id().clone();
         let group_id = group_id_object
             .tls_serialize_detached()
@@ -959,6 +981,8 @@ impl MlsClient<SqliteMlsProvider> {
                 &self.identity,
                 &group_id,
                 &record.old_signing_public_key,
+                &record.peer_identity,
+                &record.peer_signing_public_key,
             );
             if record.request_commitment != retry_commitment {
                 return Err(MlsClientError::new(
@@ -1004,6 +1028,8 @@ impl MlsClient<SqliteMlsProvider> {
             &self.identity,
             &group_id,
             &old_signing_public_key,
+            &peer_identity,
+            &peer_signing_public_key,
         );
 
         // Every operation registry enforces profile-wide ID uniqueness. The
@@ -1095,6 +1121,8 @@ impl MlsClient<SqliteMlsProvider> {
                     group_id: &group_id,
                     old_signing_public_key: &old_signing_public_key,
                     new_signing_public_key: &new_signing_public_key,
+                    peer_identity: &peer_identity,
+                    peer_signing_public_key: &peer_signing_public_key,
                     commit: &commit,
                     generation,
                 },
@@ -1109,6 +1137,7 @@ impl MlsClient<SqliteMlsProvider> {
                     self.signature_keys = new_signature_keys;
                     self.credential = new_credential;
                     Ok(OperationOutcome::Pending(MlsSigningCredentialRotation {
+                        operation_id,
                         commit,
                         credential_pin: new_credential_pin,
                     }))
