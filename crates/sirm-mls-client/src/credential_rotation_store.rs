@@ -1,8 +1,9 @@
 //! Durable outbox for an MLS signing-credential self-update.
 //!
 //! The new signing key, updated MLS group state, profile metadata, exact Commit
-//! bytes, and operation identity are committed in one SQLCipher transaction.
-//! The old signing key is retained until the delivery acknowledgement commits.
+//! bytes, expected peer pin, and operation identity are committed in one
+//! SQLCipher transaction. The old signing key is retained until the peer sends
+//! an authenticated application acknowledgement after applying the Commit.
 
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
@@ -17,10 +18,12 @@ pub(crate) struct StoredCredentialRotation {
     pub(crate) group_id: Vec<u8>,
     pub(crate) old_signing_public_key: [u8; 32],
     pub(crate) new_signing_public_key: [u8; 32],
+    pub(crate) peer_identity: Vec<u8>,
+    pub(crate) peer_signing_public_key: [u8; 32],
     pub(crate) commit: Option<Vec<u8>>,
     pub(crate) generation: u64,
-    pub(crate) delivered: bool,
-    pub(crate) relay_receipt_sequence: Option<u64>,
+    pub(crate) peer_acknowledged: bool,
+    pub(crate) acknowledgement_hash: Option<[u8; 32]>,
 }
 
 pub(crate) struct PendingCredentialRotation<'a> {
@@ -29,6 +32,8 @@ pub(crate) struct PendingCredentialRotation<'a> {
     pub(crate) group_id: &'a [u8],
     pub(crate) old_signing_public_key: &'a [u8],
     pub(crate) new_signing_public_key: &'a [u8],
+    pub(crate) peer_identity: &'a [u8],
+    pub(crate) peer_signing_public_key: &'a [u8],
     pub(crate) commit: &'a [u8],
     pub(crate) generation: u64,
 }
@@ -49,19 +54,23 @@ pub(crate) fn initialize(connection: &Connection) -> Result<()> {
                     CHECK(length(old_signing_public_key) = 32),
                 new_signing_public_key BLOB NOT NULL
                     CHECK(length(new_signing_public_key) = 32),
+                peer_identity BLOB NOT NULL
+                    CHECK(length(peer_identity) BETWEEN 1 AND 512),
+                peer_signing_public_key BLOB NOT NULL
+                    CHECK(length(peer_signing_public_key) = 32),
                 commit_message BLOB,
                 generation BLOB NOT NULL
                     CHECK(length(generation) = 8),
-                delivered INTEGER NOT NULL DEFAULT 0
-                    CHECK(delivered IN (0, 1)),
-                relay_receipt_sequence BLOB,
+                peer_acknowledged INTEGER NOT NULL DEFAULT 0
+                    CHECK(peer_acknowledged IN (0, 1)),
+                acknowledgement_hash BLOB,
                 CHECK(old_signing_public_key != new_signing_public_key),
                 CHECK(
-                    (delivered = 0 AND commit_message IS NOT NULL
-                        AND relay_receipt_sequence IS NULL) OR
-                    (delivered = 1 AND commit_message IS NULL
-                        AND relay_receipt_sequence IS NOT NULL
-                        AND length(relay_receipt_sequence) = 8)
+                    (peer_acknowledged = 0 AND commit_message IS NOT NULL
+                        AND acknowledgement_hash IS NULL) OR
+                    (peer_acknowledged = 1 AND commit_message IS NULL
+                        AND acknowledgement_hash IS NOT NULL
+                        AND length(acknowledgement_hash) = 32)
                 )
             );
 
@@ -115,17 +124,21 @@ pub(crate) fn initialize(connection: &Connection) -> Result<()> {
 }
 
 /// Commit to the stable profile identity, active group, current signing key,
-/// and the fixed ciphersuite. The new key is generated only after this lookup.
+/// and the one authenticated peer in the supported two-member profile.
 pub(crate) fn request_commitment(
     profile_identity: &[u8],
     group_id: &[u8],
     old_signing_public_key: &[u8],
+    peer_identity: &[u8],
+    peer_signing_public_key: &[u8],
 ) -> [u8; 32] {
     let mut digest = Sha256::new();
-    digest.update(b"RFT-SIRM/Secure-Communications/MLS-signing-credential-rotation/v1\0");
+    digest.update(b"RFT-SIRM/Secure-Communications/MLS-signing-credential-rotation/v2\0");
     update_length_prefixed(&mut digest, profile_identity);
     update_length_prefixed(&mut digest, group_id);
     update_length_prefixed(&mut digest, old_signing_public_key);
+    update_length_prefixed(&mut digest, peer_identity);
+    update_length_prefixed(&mut digest, peer_signing_public_key);
     digest.update(b"MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519");
     digest.finalize().into()
 }
@@ -143,8 +156,8 @@ pub(crate) fn get(
         .query_row(
             &format!(
                 "SELECT request_commitment, group_id, old_signing_public_key,
-                        new_signing_public_key, commit_message, generation, delivered,
-                        relay_receipt_sequence
+                        new_signing_public_key, peer_identity, peer_signing_public_key,
+                        commit_message, generation, peer_acknowledged, acknowledgement_hash
                  FROM {TABLE} WHERE operation_id = ?1"
             ),
             params![operation_id.as_bytes().as_slice()],
@@ -154,10 +167,12 @@ pub(crate) fn get(
                     row.get::<_, Vec<u8>>(1)?,
                     row.get::<_, Vec<u8>>(2)?,
                     row.get::<_, Vec<u8>>(3)?,
-                    row.get::<_, Option<Vec<u8>>>(4)?,
+                    row.get::<_, Vec<u8>>(4)?,
                     row.get::<_, Vec<u8>>(5)?,
-                    row.get::<_, i64>(6)?,
-                    row.get::<_, Option<Vec<u8>>>(7)?,
+                    row.get::<_, Option<Vec<u8>>>(6)?,
+                    row.get::<_, Vec<u8>>(7)?,
+                    row.get::<_, i64>(8)?,
+                    row.get::<_, Option<Vec<u8>>>(9)?,
                 ))
             },
         )
@@ -169,10 +184,12 @@ pub(crate) fn get(
         group_id,
         old_public,
         new_public,
+        peer_identity,
+        peer_public,
         commit,
         generation,
-        delivered,
-        relay_receipt_sequence,
+        peer_acknowledged,
+        acknowledgement_hash,
     )) = raw
     else {
         return Ok(None);
@@ -192,40 +209,43 @@ pub(crate) fn get(
     let new_signing_public_key: [u8; 32] = new_public
         .try_into()
         .map_err(|_| MlsClientError::new("new signing public key is malformed"))?;
+    let peer_signing_public_key: [u8; 32] = peer_public
+        .try_into()
+        .map_err(|_| MlsClientError::new("credential-rotation peer signing public key is malformed"))?;
     if old_signing_public_key == new_signing_public_key {
         return Err(MlsClientError::new(
             "credential-rotation old and new signing keys are identical",
         ));
     }
+    if peer_identity.is_empty() || peer_identity.len() > 512 {
+        return Err(MlsClientError::new(
+            "credential-rotation peer identity is malformed",
+        ));
+    }
     let generation: [u8; 8] = generation
         .try_into()
         .map_err(|_| MlsClientError::new("credential-rotation generation is malformed"))?;
-    let delivered = match delivered {
+    let peer_acknowledged = match peer_acknowledged {
         0 => false,
         1 => true,
         _ => {
             return Err(MlsClientError::new(
-                "credential-rotation delivery flag is malformed",
+                "credential-rotation peer acknowledgement flag is malformed",
             ));
         }
     };
-    let relay_receipt_sequence = relay_receipt_sequence
+    let acknowledgement_hash = acknowledgement_hash
         .map(|bytes| {
-            let bytes: [u8; 8] = bytes.try_into().map_err(|_| {
-                MlsClientError::new("credential-rotation relay receipt sequence is malformed")
-            })?;
-            let sequence = u64::from_be_bytes(bytes);
-            if sequence == 0 {
-                return Err(MlsClientError::new(
-                    "credential-rotation relay receipt sequence must be positive",
-                ));
-            }
-            Ok(sequence)
+            bytes.try_into().map_err(|_| {
+                MlsClientError::new("credential-rotation acknowledgement hash is malformed")
+            })
         })
         .transpose()?;
-    if delivered == commit.is_some() || delivered != relay_receipt_sequence.is_some() {
+    if peer_acknowledged != acknowledgement_hash.is_some()
+        || peer_acknowledged == commit.is_some()
+    {
         return Err(MlsClientError::new(
-            "credential-rotation commit and delivery receipt state are inconsistent",
+            "credential-rotation Commit and peer acknowledgement state are inconsistent",
         ));
     }
     if let Some(bytes) = commit.as_deref() {
@@ -237,10 +257,12 @@ pub(crate) fn get(
         group_id,
         old_signing_public_key,
         new_signing_public_key,
+        peer_identity,
+        peer_signing_public_key,
         commit,
         generation: u64::from_be_bytes(generation),
-        delivered,
-        relay_receipt_sequence,
+        peer_acknowledged,
+        acknowledgement_hash,
     }))
 }
 
@@ -259,6 +281,16 @@ pub(crate) fn insert(
             "credential-rotation signing public keys must contain exactly 32 bytes",
         ));
     }
+    if operation.peer_identity.is_empty() || operation.peer_identity.len() > 512 {
+        return Err(MlsClientError::new(
+            "credential-rotation peer identity must contain 1..=512 bytes",
+        ));
+    }
+    if operation.peer_signing_public_key.len() != 32 {
+        return Err(MlsClientError::new(
+            "credential-rotation peer signing public key must contain exactly 32 bytes",
+        ));
+    }
     if operation.old_signing_public_key == operation.new_signing_public_key {
         return Err(MlsClientError::new(
             "credential rotation must produce a different signing key",
@@ -271,8 +303,9 @@ pub(crate) fn insert(
                 "INSERT INTO {TABLE} (
                     operation_id, request_commitment, group_id,
                     old_signing_public_key, new_signing_public_key,
-                    commit_message, generation, delivered
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)"
+                    peer_identity, peer_signing_public_key,
+                    commit_message, generation, peer_acknowledged
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0)"
             ),
             params![
                 operation.operation_id.as_bytes().as_slice(),
@@ -280,6 +313,8 @@ pub(crate) fn insert(
                 operation.group_id,
                 operation.old_signing_public_key,
                 operation.new_signing_public_key,
+                operation.peer_identity,
+                operation.peer_signing_public_key,
                 operation.commit,
                 operation.generation.to_be_bytes().as_slice(),
             ],
@@ -292,26 +327,23 @@ pub(crate) fn insert(
     Ok(())
 }
 
-pub(crate) fn mark_delivered(
+pub(crate) fn mark_peer_acknowledged(
     connection: &Connection,
     operation_id: OperationId,
-    relay_sequence: u64,
+    acknowledgement_hash: [u8; 32],
 ) -> Result<()> {
-    if relay_sequence == 0 {
-        return Err(MlsClientError::new(
-            "credential-rotation relay receipt sequence must be positive",
-        ));
-    }
-    let sequence = relay_sequence.to_be_bytes();
     let changed = connection
         .execute(
             &format!(
                 "UPDATE {TABLE}
-                 SET delivered = 1, commit_message = NULL,
-                     relay_receipt_sequence = ?2
-                 WHERE operation_id = ?1 AND delivered = 0"
+                 SET peer_acknowledged = 1, commit_message = NULL,
+                     acknowledgement_hash = ?2
+                 WHERE operation_id = ?1 AND peer_acknowledged = 0"
             ),
-            params![operation_id.as_bytes().as_slice(), sequence.as_slice()],
+            params![
+                operation_id.as_bytes().as_slice(),
+                acknowledgement_hash.as_slice()
+            ],
         )
         .map_err(MlsClientError::new)?;
     if changed == 1 {
@@ -319,15 +351,15 @@ pub(crate) fn mark_delivered(
     }
     match get(connection, operation_id)? {
         Some(record)
-            if record.delivered && record.relay_receipt_sequence == Some(relay_sequence) =>
+            if record.peer_acknowledged && record.acknowledgement_hash == Some(acknowledgement_hash) =>
         {
             Ok(())
         }
-        Some(record) if record.delivered => Err(MlsClientError::new(
-            "credential rotation already has a different relay delivery receipt",
+        Some(record) if record.peer_acknowledged => Err(MlsClientError::new(
+            "credential rotation already has a different peer acknowledgement",
         )),
         Some(_) => Err(MlsClientError::new(
-            "credential rotation could not be marked as delivered",
+            "credential rotation could not be acknowledged by its peer",
         )),
         None => Err(MlsClientError::new(
             "credential-rotation operation is not in the outbox",
@@ -338,7 +370,7 @@ pub(crate) fn mark_delivered(
 pub(crate) fn has_pending(connection: &Connection) -> Result<bool> {
     connection
         .query_row(
-            &format!("SELECT 1 FROM {TABLE} WHERE delivered = 0 LIMIT 1"),
+            &format!("SELECT 1 FROM {TABLE} WHERE peer_acknowledged = 0 LIMIT 1"),
             [],
             |_| Ok(()),
         )
