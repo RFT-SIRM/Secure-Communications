@@ -2098,6 +2098,13 @@ impl MlsClient<SqliteMlsProvider> {
         })?;
         let payload: control_operation_store::StoredControlPayload =
             serde_json::from_slice(encoded_payload).map_err(MlsClientError::new)?;
+        let review: MlsControlMessageReview = serde_json::from_slice(
+            record
+                .review
+                .as_deref()
+                .ok_or_else(|| MlsClientError::new("pending MLS control review is missing"))?,
+        )
+        .map_err(MlsClientError::new)?;
         let mut group = self
             .group
             .take()
@@ -2123,9 +2130,36 @@ impl MlsClient<SqliteMlsProvider> {
                     ));
                 }
             }
-            advance_profile_generation(connection.as_ref())?;
+            let updated_peer_signing_public_key = if record.kind
+                == control_operation_store::ControlOperationKind::Commit
+                && group.members().count() == 2
+            {
+                group
+                    .members()
+                    .find(|member| {
+                        member.credential.serialized_content() == review.sender_pin.identity()
+                    })
+                    .and_then(|member| {
+                        (member.signature_key.as_slice()
+                            != review.sender_pin.signature_public_key())
+                        .then(|| member.signature_key.clone())
+                    })
+            } else {
+                None
+            };
+            let generation = advance_profile_generation(connection.as_ref())?;
             self.persist_metadata(Some(&group))?;
             control_operation_store::mark_approved(connection.as_ref(), operation_id)?;
+            if let Some(new_signing_public_key) = updated_peer_signing_public_key {
+                control_operation_store::insert_peer_credential_acknowledgement(
+                    connection.as_ref(),
+                    operation_id,
+                    &encoded_group_id,
+                    review.sender_pin.identity(),
+                    &new_signing_public_key,
+                    generation,
+                )?;
+            }
             Ok(())
         })();
 
