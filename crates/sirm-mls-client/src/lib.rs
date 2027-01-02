@@ -2610,6 +2610,328 @@ mod tests {
         );
     }
 
+    fn create_persistent_two_member_group(
+        alice_identity: &'static [u8],
+        bob_identity: &'static [u8],
+    ) -> (
+        TestProfileDirectory,
+        TestProfileDirectory,
+        PersistentMlsClient,
+        PersistentMlsClient,
+        MlsCredentialPin,
+        MlsCredentialPin,
+    ) {
+        let alice_directory = TestProfileDirectory::new();
+        let bob_directory = TestProfileDirectory::new();
+        let mut alice = PersistentMlsClient::open_with_key(
+            alice_directory.path(),
+            alice_identity,
+            &TEST_PROFILE_KEY,
+        )
+        .expect("create persistent Alice");
+        let mut bob = PersistentMlsClient::open_with_key(
+            bob_directory.path(),
+            bob_identity,
+            &TEST_PROFILE_KEY,
+        )
+        .expect("create persistent Bob");
+
+        let alice_pin = alice.credential_pin().expect("Alice credential pin");
+        let bob_pin = bob.credential_pin().expect("Bob credential pin");
+        let key_package = match bob
+            .create_key_package_idempotent(OperationId::from_bytes([0xb1; 16]))
+            .expect("create Bob KeyPackage")
+        {
+            OperationOutcome::Pending(bytes) => bytes,
+            other => panic!("new KeyPackage must be pending, got {other:?}"),
+        };
+        let invitation = match alice
+            .create_group_and_invite_idempotent(
+                OperationId::from_bytes([0xb2; 16]),
+                &key_package,
+                &bob_pin,
+            )
+            .expect("create Alice invitation")
+        {
+            OperationOutcome::Pending(invitation) => invitation,
+            other => panic!("new group invitation must be pending, got {other:?}"),
+        };
+        bob.join_group_idempotent(
+            OperationId::from_bytes([0xb3; 16]),
+            &invitation.welcome,
+            &alice_pin,
+        )
+        .expect("Bob joins Alice group");
+        alice
+            .mark_group_invitation_delivered(OperationId::from_bytes([0xb2; 16]))
+            .expect("acknowledge invitation delivery");
+        (
+            alice_directory,
+            bob_directory,
+            alice,
+            bob,
+            alice_pin,
+            bob_pin,
+        )
+    }
+
+    #[test]
+    fn inbound_control_proposal_and_commit_survive_restart_and_require_approval() {
+        let (
+            _alice_directory,
+            bob_directory,
+            mut alice,
+            mut bob,
+            alice_pin,
+            _bob_pin,
+        ) = create_persistent_two_member_group(b"alice-control-commit", b"bob-control-commit");
+
+        let bob_leaf_index = alice
+            .group
+            .as_ref()
+            .expect("Alice group")
+            .members()
+            .find(|member| member.credential.serialized_content() == b"bob-control-commit")
+            .map(|member| member.index)
+            .expect("find Bob's authenticated group leaf");
+        let proposal_bytes = alice
+            .with_group_transaction(|group, provider, signer| {
+                let (proposal, _) = group
+                    .propose_remove_member(provider, signer, bob_leaf_index)
+                    .map_err(MlsClientError::new)?;
+                proposal.to_bytes().map_err(MlsClientError::new)
+            })
+            .expect("create signed Remove proposal");
+
+        let proposal_operation_id = OperationId::from_bytes([0xb4; 16]);
+        let generation_before_proposal = bob
+            .local_state_generation()
+            .expect("Bob generation before Proposal");
+        let proposal_review = match bob
+            .process_inbound_control_message_idempotent(
+                proposal_operation_id,
+                &proposal_bytes,
+                &alice_pin,
+            )
+            .expect("authenticate and journal Remove proposal")
+        {
+            OperationOutcome::Pending(review) => review,
+            other => panic!("new control Proposal must be pending, got {other:?}"),
+        };
+        assert_eq!(proposal_review.kind, MlsControlMessageKind::Proposal);
+        assert_eq!(proposal_review.source_epoch, 1);
+        assert_eq!(proposal_review.proposals.len(), 1);
+        assert_eq!(proposal_review.proposals[0].proposal_type, "Remove");
+        assert!(proposal_review.proposals[0].removed_member_leaf_index.is_some());
+        assert_eq!(
+            bob.local_state_generation()
+                .expect("Bob generation after Proposal processing"),
+            generation_before_proposal + 1
+        );
+        assert!(
+            !bob.group.as_ref().expect("Bob group").has_pending_proposals(),
+            "a Proposal awaiting review must not enter OpenMLS's proposal queue"
+        );
+        assert_eq!(
+            bob.process_inbound_control_message_idempotent(
+                proposal_operation_id,
+                &proposal_bytes,
+                &alice_pin,
+            )
+            .expect("retry Proposal processing"),
+            OperationOutcome::Pending(proposal_review.clone()),
+            "a retry must return the exact persisted review without processing the message again"
+        );
+        assert!(
+            bob.create_application_message(b"must wait for Proposal review").is_err(),
+            "group transitions must be blocked while a control review is pending"
+        );
+
+        drop(bob);
+        let mut bob = PersistentMlsClient::open_with_key(
+            bob_directory.path(),
+            b"bob-control-commit",
+            &TEST_PROFILE_KEY,
+        )
+        .expect("reopen Bob with pending Proposal review");
+        assert_eq!(
+            bob.recover_inbound_control_message(proposal_operation_id)
+                .expect("recover Proposal review after restart"),
+            OperationOutcome::Pending(proposal_review.clone())
+        );
+        bob.approve_inbound_control_message(proposal_operation_id)
+            .expect("approve Remove proposal");
+        assert!(
+            bob.group.as_ref().expect("Bob group").has_pending_proposals(),
+            "approved Proposal must be stored in OpenMLS's pending proposal queue"
+        );
+        assert_eq!(
+            bob.recover_inbound_control_message(proposal_operation_id)
+                .expect("recover approved Proposal tombstone"),
+            OperationOutcome::AlreadyCompleted
+        );
+        assert!(
+            bob.reject_inbound_proposal(proposal_operation_id).is_err(),
+            "an approved Proposal cannot subsequently be rejected"
+        );
+        assert!(
+            bob.create_application_message_idempotent(
+                proposal_operation_id,
+                b"operation ID cross-kind conflict",
+            )
+            .is_err(),
+            "control operation IDs cannot be reused for application messages"
+        );
+
+        // Alice commits the approved Remove proposal. The Bob-side staged
+        // Commit is durable before user approval and is not merged yet.
+        let commit_bytes = alice
+            .with_group_transaction(|group, provider, signer| {
+                let (commit, _, _) = group
+                    .commit_to_pending_proposals(provider, signer)
+                    .map_err(MlsClientError::new)?;
+                group
+                    .merge_pending_commit(provider)
+                    .map_err(MlsClientError::new)?;
+                commit.to_bytes().map_err(MlsClientError::new)
+            })
+            .expect("commit approved Remove proposal");
+        let commit_operation_id = OperationId::from_bytes([0xb5; 16]);
+        let generation_before_commit = bob
+            .local_state_generation()
+            .expect("Bob generation before Commit");
+        let commit_review = match bob
+            .process_inbound_control_message_idempotent(
+                commit_operation_id,
+                &commit_bytes,
+                &alice_pin,
+            )
+            .expect("authenticate and stage Remove Commit")
+        {
+            OperationOutcome::Pending(review) => review,
+            other => panic!("new control Commit must be pending, got {other:?}"),
+        };
+        assert_eq!(commit_review.kind, MlsControlMessageKind::Commit);
+        assert!(commit_review.self_removed);
+        let target_epoch = commit_review
+            .target_epoch
+            .expect("staged Commit has a target epoch");
+        assert_eq!(
+            bob.local_state_generation()
+                .expect("Bob generation after Commit staging"),
+            generation_before_commit + 1
+        );
+        assert!(
+            bob.reject_inbound_proposal(commit_operation_id).is_err(),
+            "a staged Commit cannot be rejected after its sender ratchet is consumed"
+        );
+
+        drop(bob);
+        let mut bob = PersistentMlsClient::open_with_key(
+            bob_directory.path(),
+            b"bob-control-commit",
+            &TEST_PROFILE_KEY,
+        )
+        .expect("reopen Bob with pending Commit review");
+        assert_eq!(
+            bob.recover_inbound_control_message(commit_operation_id)
+                .expect("recover staged Commit review after restart"),
+            OperationOutcome::Pending(commit_review.clone())
+        );
+        bob.approve_inbound_control_message(commit_operation_id)
+            .expect("approve staged Remove Commit");
+        assert_eq!(
+            bob.group.as_ref().expect("Bob's inactive group").epoch().as_u64(),
+            target_epoch,
+            "approval must merge the exact staged Commit into the advertised epoch"
+        );
+        assert_eq!(
+            bob.recover_inbound_control_message(commit_operation_id)
+                .expect("recover approved Commit tombstone"),
+            OperationOutcome::AlreadyCompleted
+        );
+        assert!(
+            bob.approve_inbound_control_message(commit_operation_id).is_ok(),
+            "repeating an approved Commit operation must be idempotent"
+        );
+    }
+
+    #[test]
+    fn inbound_control_proposal_can_be_rejected_after_restart() {
+        let (
+            _alice_directory,
+            bob_directory,
+            mut alice,
+            mut bob,
+            alice_pin,
+            _bob_pin,
+        ) = create_persistent_two_member_group(b"alice-control-reject", b"bob-control-reject");
+
+        let bob_leaf_index = alice
+            .group
+            .as_ref()
+            .expect("Alice group")
+            .members()
+            .find(|member| member.credential.serialized_content() == b"bob-control-reject")
+            .map(|member| member.index)
+            .expect("find Bob's authenticated group leaf");
+        let proposal_bytes = alice
+            .with_group_transaction(|group, provider, signer| {
+                let (proposal, _) = group
+                    .propose_remove_member(provider, signer, bob_leaf_index)
+                    .map_err(MlsClientError::new)?;
+                proposal.to_bytes().map_err(MlsClientError::new)
+            })
+            .expect("create signed Remove proposal");
+
+        let operation_id = OperationId::from_bytes([0xb6; 16]);
+        let review = match bob
+            .process_inbound_control_message_idempotent(operation_id, &proposal_bytes, &alice_pin)
+            .expect("process authenticated Proposal")
+        {
+            OperationOutcome::Pending(review) => review,
+            other => panic!("new Proposal must be pending, got {other:?}"),
+        };
+        let generation_after_processing = bob
+            .local_state_generation()
+            .expect("generation after Proposal processing");
+        assert_eq!(review.kind, MlsControlMessageKind::Proposal);
+        drop(bob);
+
+        let bob = PersistentMlsClient::open_with_key(
+            bob_directory.path(),
+            b"bob-control-reject",
+            &TEST_PROFILE_KEY,
+        )
+        .expect("reopen Bob with pending Proposal");
+        assert_eq!(
+            bob.recover_inbound_control_message(operation_id)
+                .expect("recover pending Proposal"),
+            OperationOutcome::Pending(review)
+        );
+        bob.reject_inbound_proposal(operation_id)
+            .expect("reject standalone Proposal");
+        assert_eq!(
+            bob.local_state_generation()
+                .expect("generation after Proposal rejection"),
+            generation_after_processing + 1,
+            "the durable rejection tombstone advances the profile generation"
+        );
+        assert_eq!(
+            bob.recover_inbound_control_message(operation_id)
+                .expect("recover rejected Proposal tombstone"),
+            OperationOutcome::AlreadyCompleted
+        );
+        assert!(
+            bob.approve_inbound_control_message(operation_id).is_err(),
+            "a rejected Proposal cannot subsequently be approved"
+        );
+        assert!(
+            bob.reject_inbound_proposal(operation_id).is_ok(),
+            "repeating a Proposal rejection is idempotent"
+        );
+    }
+
     #[test]
     fn staged_welcome_recovers_from_process_interruption_before_group_import() {
         let alice_directory = TestProfileDirectory::new();
