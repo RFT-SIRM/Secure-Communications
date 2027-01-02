@@ -1322,13 +1322,11 @@ impl MlsClient<SqliteMlsProvider> {
                 ));
             }
             let operation = self.with_operation_ledger_transaction(|connection| {
-                operation_store::get(connection, acknowledgement_operation_id)?.ok_or_else(
-                    || {
-                        MlsClientError::new(
-                            "durable peer acknowledgement has no application-message outbox record",
-                        )
-                    },
-                )
+                operation_store::get(connection, acknowledgement_operation_id)?.ok_or_else(|| {
+                    MlsClientError::new(
+                        "durable peer acknowledgement has no application-message outbox record",
+                    )
+                })
             })?;
             if operation.kind != OperationKind::OutboundApplicationMessage
                 || operation.request_commitment != request_commitment
@@ -1341,11 +1339,13 @@ impl MlsClient<SqliteMlsProvider> {
             return if operation.completed {
                 Ok(OperationOutcome::AlreadyCompleted)
             } else {
-                Ok(OperationOutcome::Pending(operation.result.ok_or_else(|| {
-                    MlsClientError::new(
-                        "pending peer acknowledgement has no recoverable ciphertext",
-                    )
-                })?))
+                Ok(OperationOutcome::Pending(operation.result.ok_or_else(
+                    || {
+                        MlsClientError::new(
+                            "pending peer acknowledgement has no recoverable ciphertext",
+                        )
+                    },
+                )?))
             };
         }
 
@@ -3245,7 +3245,9 @@ impl MlsClient<SqliteMlsProvider> {
                 "an MLS control message is awaiting review; approve or reject it before advancing group state",
             ));
         }
-        if control_operation_store::has_pending_peer_credential_acknowledgement(connection.as_ref())? {
+        if control_operation_store::has_pending_peer_credential_acknowledgement(
+            connection.as_ref(),
+        )? {
             let allowed = peer_credential_acknowledgement
                 .map(|control_id| {
                     control_operation_store::is_only_pending_peer_credential_acknowledgement(
@@ -3257,10 +3259,7 @@ impl MlsClient<SqliteMlsProvider> {
                 })
                 .transpose()?
                 .unwrap_or(false);
-            if !allowed
-                || kind != OperationKind::OutboundApplicationMessage
-                || delivery.is_some()
-            {
+            if !allowed || kind != OperationKind::OutboundApplicationMessage || delivery.is_some() {
                 return Err(MlsClientError::new(
                     "a peer signing-key update is awaiting its acknowledgement; queue that exact acknowledgement before advancing MLS state",
                 ));
@@ -3394,10 +3393,8 @@ impl MlsClient<SqliteMlsProvider> {
 }
 
 fn has_pending_control_activity(connection: &Connection) -> Result<bool> {
-    Ok(
-        control_operation_store::has_pending(connection)?
-            || control_operation_store::has_pending_peer_credential_acknowledgement(connection)?,
-    )
+    Ok(control_operation_store::has_pending(connection)?
+        || control_operation_store::has_pending_peer_credential_acknowledgement(connection)?)
 }
 
 fn validate_identity_label(identity: &[u8]) -> Result<()> {

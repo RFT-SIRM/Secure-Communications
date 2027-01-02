@@ -476,9 +476,7 @@ pub(crate) fn insert_peer_credential_acknowledgement(
     Ok(())
 }
 
-pub(crate) fn has_pending_peer_credential_acknowledgement(
-    connection: &Connection,
-) -> Result<bool> {
+pub(crate) fn has_pending_peer_credential_acknowledgement(connection: &Connection) -> Result<bool> {
     // The obligation remains pending until the exact acknowledgement ciphertext
     // has an accepted relay receipt in the application-message outbox. Merely
     // creating and persisting the ciphertext is not enough to unlock MLS state.
@@ -597,14 +595,18 @@ fn decode_peer_credential_acknowledgement(
         acknowledgement_operation_id,
         acknowledgement_request_commitment,
     ) = raw;
-    let control_operation_id: [u8; 16] = control_operation_id
-        .try_into()
-        .map_err(|_| MlsClientError::new("peer acknowledgement control operation ID is malformed"))?;
+    let control_operation_id: [u8; 16] = control_operation_id.try_into().map_err(|_| {
+        MlsClientError::new("peer acknowledgement control operation ID is malformed")
+    })?;
     if group_id.is_empty() || group_id.len() > 256 {
-        return Err(MlsClientError::new("peer acknowledgement group ID is malformed"));
+        return Err(MlsClientError::new(
+            "peer acknowledgement group ID is malformed",
+        ));
     }
     if peer_identity.is_empty() || peer_identity.len() > 512 {
-        return Err(MlsClientError::new("peer acknowledgement identity is malformed"));
+        return Err(MlsClientError::new(
+            "peer acknowledgement identity is malformed",
+        ));
     }
     let new_signing_public_key: [u8; 32] = signing_public_key
         .try_into()
@@ -614,9 +616,9 @@ fn decode_peer_credential_acknowledgement(
         .map_err(|_| MlsClientError::new("peer acknowledgement generation is malformed"))?;
     let acknowledgement_operation_id = acknowledgement_operation_id
         .map(|bytes| {
-            let bytes: [u8; 16] = bytes
-                .try_into()
-                .map_err(|_| MlsClientError::new("peer acknowledgement operation ID is malformed"))?;
+            let bytes: [u8; 16] = bytes.try_into().map_err(|_| {
+                MlsClientError::new("peer acknowledgement operation ID is malformed")
+            })?;
             Ok(OperationId::from_bytes(bytes))
         })
         .transpose()?;
@@ -627,9 +629,7 @@ fn decode_peer_credential_acknowledgement(
             })
         })
         .transpose()?;
-    if acknowledgement_operation_id.is_some()
-        != acknowledgement_request_commitment.is_some()
-    {
+    if acknowledgement_operation_id.is_some() != acknowledgement_request_commitment.is_some() {
         return Err(MlsClientError::new(
             "peer acknowledgement operation identity and request commitment are inconsistent",
         ));
@@ -689,12 +689,12 @@ pub(crate) fn is_only_pending_peer_credential_acknowledgement(
                     "created peer acknowledgement has no request commitment",
                 ));
             };
-            let stored_operation_id: [u8; 16] = stored_operation_id
-                .try_into()
-                .map_err(|_| MlsClientError::new("peer acknowledgement operation ID is malformed"))?;
-            let stored_commitment: [u8; 32] = stored_commitment
-                .try_into()
-                .map_err(|_| MlsClientError::new("peer acknowledgement request commitment is malformed"))?;
+            let stored_operation_id: [u8; 16] = stored_operation_id.try_into().map_err(|_| {
+                MlsClientError::new("peer acknowledgement operation ID is malformed")
+            })?;
+            let stored_commitment: [u8; 32] = stored_commitment.try_into().map_err(|_| {
+                MlsClientError::new("peer acknowledgement request commitment is malformed")
+            })?;
             if stored_operation_id != *acknowledgement_operation_id.as_bytes()
                 || stored_commitment != request_commitment
             {
