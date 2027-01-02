@@ -1100,7 +1100,11 @@ impl MlsClient<SqliteMlsProvider> {
                         generation,
                     )?,
                     Err(_) => {
-                        welcome_store::mark_rejected(connection.as_ref(), operation_id)?;
+                        welcome_store::mark_rejected(
+                            connection.as_ref(),
+                            operation_id,
+                            key_package_consumed,
+                        )?;
                     }
                 }
             }
@@ -1142,7 +1146,11 @@ impl MlsClient<SqliteMlsProvider> {
         };
         if !inviter_matches {
             self.with_operation_ledger_transaction(|connection| {
-                welcome_store::mark_rejected(connection, operation_id)
+                welcome_store::mark_rejected(
+                    connection,
+                    operation_id,
+                    record.key_package_consumed,
+                )
             })?;
             return Err(MlsClientError::new(
                 "Welcome sender credential does not match the trusted identity and signing-key pin",
