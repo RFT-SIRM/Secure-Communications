@@ -969,7 +969,7 @@ impl MlsClient<SqliteMlsProvider> {
         }
         let peer_identity = peer.credential.serialized_content().to_vec();
         let peer_signing_public_key = peer.signature_key.clone();
-        MlsCredentialPin::new(&peer_identity, &peer_signing_public_key)?;
+        let _peer_pin = MlsCredentialPin::new(&peer_identity, &peer_signing_public_key)?;
         let group_id_object = group.group_id().clone();
         let group_id = group_id_object
             .tls_serialize_detached()
@@ -1377,6 +1377,11 @@ impl MlsClient<SqliteMlsProvider> {
                     ));
                 }
             };
+            if sender_index == group.own_leaf_index() {
+                return Err(MlsClientError::new(
+                    "credential-rotation acknowledgement must come from the remote peer",
+                ));
+            }
             let member = group.member_at(sender_index).ok_or_else(|| {
                 MlsClientError::new(
                     "credential-rotation acknowledgement sender is not a current group member",
@@ -3610,6 +3615,8 @@ mod tests {
         alice
             .process_signing_credential_rotation_ack_idempotent(rotation_id, &acknowledgement)
             .expect("authenticate peer acknowledgement and retire old signer");
+        bob.mark_outbound_relay_delivery_accepted(acknowledgement_operation_id, 17)
+            .expect("record relay acceptance for Bob's acknowledgement outbox");
         assert!(
             SignatureKeyPair::read(
                 alice.provider.storage(),
