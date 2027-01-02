@@ -53,6 +53,10 @@ def ApplicationAcknowledgementRequired : OperationKind → Prop
 def OutboundDeliveryReceiptRequired : OperationKind → Prop
   | .outboundApplicationMessage => True
   | .groupInvitationCreation => True
+  | _ => False
+
+/-- A credential update completes only after the authenticated peer applies it. -/
+def CredentialUpdateAcknowledgementRequired : OperationKind → Prop
   | .credentialOrProfileKeyChange => True
   | _ => False
 
@@ -120,6 +124,7 @@ structure ProfileState where
   applicationAcknowledged : Bool
   relayAcknowledged : Bool
   relayDeliveryAcknowledged : Bool
+  credentialUpdateAcknowledged : Bool
   controlReviewPending : Bool
   controlReviewDecided : Bool
   completedLedgerDurable : Bool
@@ -145,6 +150,7 @@ def initialState (profileCommitment : Nat) : ProfileState :=
     applicationAcknowledged := false
     relayAcknowledged := false
     relayDeliveryAcknowledged := false
+    credentialUpdateAcknowledged := false
     controlReviewPending := false
     controlReviewDecided := false
     completedLedgerDurable := true
@@ -164,6 +170,7 @@ def ProfileUsable (state : ProfileState) : Prop :=
   state.applicationAcknowledged = false ∧
   state.relayAcknowledged = false ∧
   state.relayDeliveryAcknowledged = false ∧
+  state.credentialUpdateAcknowledged = false ∧
   state.controlReviewPending = false ∧
   state.controlReviewDecided = false ∧
   state.completedLedgerDurable = true ∧
@@ -210,7 +217,7 @@ noncomputable def retryDisposition
                             if state.relayDeliveryAcknowledged then .resumePending
                             else .returnPublishedResult
                           else if journal.kind = .credentialOrProfileKeyChange then
-                            if state.relayDeliveryAcknowledged then .resumePending
+                            if state.credentialUpdateAcknowledged then .resumePending
                             else .returnPublishedResult
                           else if journal.kind = .inboundControlMessageReview then
                             if state.controlReviewDecided then .resumePending
@@ -457,6 +464,29 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
           { state with relayDeliveryAcknowledged := true }
 
   /--
+  A credential change is not complete when a relay queues the outbound
+  Commit. It completes only after the intended authenticated peer has applied
+  the new credential and returned a protocol-bound acknowledgement.
+  -/
+  | acknowledgeCredentialUpdate
+      (state : ProfileState)
+      (writerLeaseHeld : state.writerLeaseHeld = true)
+      (entry : TransitionJournal)
+      (isPublished : state.phase = .published)
+      (isCredentialChange : entry.kind = .credentialOrProfileKeyChange)
+      (anchorIsAvailable : state.anchorAvailable = true)
+      (journalMatches : state.journal = some entry)
+      (profileMatches : entry.profileCommitment = state.profileCommitment)
+      (databaseMatchesTarget : state.databaseGeneration = entry.toGeneration)
+      (anchorMatchesTarget : state.anchorGeneration = entry.toGeneration)
+      (journalIsDurable : state.journalDurable = true)
+      (resultIsDurable : state.resultDurable = true)
+      (resultWasReleased : state.resultReleased = true)
+      (peerHasNotAcknowledged : state.credentialUpdateAcknowledged = false)
+      : TransitionStep state
+          { state with credentialUpdateAcknowledged := true }
+
+  /--
   An authenticated Proposal or staged Commit is persisted before returning its
   review summary. The consuming application must explicitly approve or reject
   the item before the profile can return to Ready. A Commit cannot be rejected
@@ -509,6 +539,9 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
       (requiredControlReviewDecisionCompleted :
         ControlReviewDecisionRequired entry.kind →
           state.controlReviewDecided = true)
+      (requiredCredentialUpdateAcknowledgementCompleted :
+        CredentialUpdateAcknowledgementRequired entry.kind →
+          state.credentialUpdateAcknowledged = true)
       (completedOperationIdIsFresh :
         entry.operationId ∉ state.completedOperations.map
           (fun operation => operation.operationId))
@@ -523,6 +556,7 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
             applicationAcknowledged := false
             relayAcknowledged := false
             relayDeliveryAcknowledged := false
+            credentialUpdateAcknowledged := false
             controlReviewPending := false
             controlReviewDecided := false
             completedLedgerDurable := true
@@ -852,7 +886,7 @@ theorem group_invitation_completion_requires_delivery_receipt
     state.relayDeliveryAcknowledged = true := by
   cases step <;> simp_all [OutboundDeliveryReceiptRequired]
 
-theorem credential_rotation_completion_requires_delivery_receipt
+theorem credential_rotation_completion_requires_peer_acknowledgement
     (state next : ProfileState)
     (step : TransitionStep state next)
     (stateWasPublished : state.phase = .published)
@@ -860,8 +894,8 @@ theorem credential_rotation_completion_requires_delivery_receipt
     (journalMatches : state.journal = some entry)
     (isCredentialChange : entry.kind = .credentialOrProfileKeyChange)
     (isComplete : next.phase = .ready) :
-    state.relayDeliveryAcknowledged = true := by
-  cases step <;> simp_all [OutboundDeliveryReceiptRequired]
+    state.credentialUpdateAcknowledged = true := by
+  cases step <;> simp_all [CredentialUpdateAcknowledgementRequired]
 
 theorem matching_published_retry_returns_durable_result
     (state : ProfileState)
