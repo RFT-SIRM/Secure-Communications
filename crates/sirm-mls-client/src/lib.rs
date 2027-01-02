@@ -1465,25 +1465,37 @@ impl MlsClient<SqliteMlsProvider> {
     /// consumed sender-ratchet update and a tombstone; a Commit cannot be
     /// rejected because the sender's ratchet has already advanced to it.
     pub fn reject_inbound_proposal(&self, operation_id: OperationId) -> Result<()> {
-        self.with_operation_ledger_transaction(|connection| {
-            let record = control_operation_store::get(connection, operation_id)?
-                .ok_or_else(|| MlsClientError::new("MLS control operation is not in the journal"))?;
-            self.validate_control_operation_generation(&record)?;
-            match record.state {
-                control_operation_store::ControlOperationState::Rejected => Ok(()),
-                control_operation_store::ControlOperationState::Approved => Err(
-                    MlsClientError::new("approved MLS control operations cannot be rejected"),
-                ),
-                control_operation_store::ControlOperationState::PendingReview => {
-                    if record.kind != control_operation_store::ControlOperationKind::Proposal {
-                        return Err(MlsClientError::new(
-                            "a staged Commit cannot be rejected after its sender ratchet has been consumed",
-                        ));
-                    }
-                    control_operation_store::mark_rejected(connection, operation_id)
-                }
+        let connection = self.transaction_connection.as_ref().ok_or_else(|| {
+            MlsClientError::new("persistent MLS control journal is unavailable")
+        })?;
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(MlsClientError::new)?;
+        let record = control_operation_store::get(connection.as_ref(), operation_id)?
+            .ok_or_else(|| MlsClientError::new("MLS control operation is not in the journal"))?;
+        self.validate_control_operation_generation(&record)?;
+        match record.state {
+            control_operation_store::ControlOperationState::Rejected => {
+                transaction.commit().map_err(MlsClientError::new)?;
+                Ok(())
             }
-        })
+            control_operation_store::ControlOperationState::Approved => {
+                Err(MlsClientError::new(
+                    "approved MLS control operations cannot be rejected",
+                ))
+            }
+            control_operation_store::ControlOperationState::PendingReview => {
+                if record.kind != control_operation_store::ControlOperationKind::Proposal {
+                    return Err(MlsClientError::new(
+                        "a staged Commit cannot be rejected after its sender ratchet has been consumed",
+                    ));
+                }
+                control_operation_store::mark_rejected(connection.as_ref(), operation_id)?;
+                advance_profile_generation(connection.as_ref())?;
+                transaction.commit().map_err(MlsClientError::new)?;
+                Ok(())
+            }
+        }
     }
 
     fn validate_control_operation_generation(
