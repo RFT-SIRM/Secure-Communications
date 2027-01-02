@@ -98,7 +98,7 @@ The root `rust-toolchain.toml` pins the documented minimum toolchain. The workfl
 Before this code can become an application feature, the project needs:
 
 1. An authenticated identity and device-enrollment design, including out-of-band contact verification.
-2. Review and approve the [Persistent MLS Profile Lifecycle design](PERSISTENT_PROFILE_LIFECYCLE.md) and its [abstract Lean model](IDENTITY_LIFECYCLE_FORMAL_MODEL.md), then implement OS-backed key rotation/recovery, consistent backup/restore, rollback detection, and independently reviewed key-deletion semantics. These features remain unimplemented.
+2. Review and approve the [Persistent MLS Profile Lifecycle design](PERSISTENT_PROFILE_LIFECYCLE.md) and its [abstract Lean model](IDENTITY_LIFECYCLE_FORMAL_MODEL.md), then implement SQLCipher profile-encryption-key rotation/recovery through the native credential store, consistent backup/restore, rollback detection, and independently reviewed profile-key migration/deletion semantics. These features remain unimplemented; they are distinct from the two-member MLS signing-credential self-update described above.
 3. Replace test-harness mailbox setup with authenticated device enrollment and controlled capability distribution; add offline KeyPackage discovery and restart-safe delivery scheduling.
 4. Add a reviewed authorization policy for proposal/commit handling, membership changes, multi-device use, replay, expiry, and offline synchronization.
 5. Interoperate with an independent RFC 9420 implementation and test the integrated relay path across failure/retry boundaries.
