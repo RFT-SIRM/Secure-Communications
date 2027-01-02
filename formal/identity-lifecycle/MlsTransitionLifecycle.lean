@@ -48,7 +48,7 @@ def ApplicationAcknowledgementRequired : OperationKind → Prop
   | .inboundApplicationMessage => True
   | _ => False
 
-/-- Outbound ciphertext is not complete until the relay returns an accepted delivery receipt. -/
+/-- Outbound ciphertext or group-invitation artifacts require an accepted delivery receipt. -/
 def OutboundDeliveryReceiptRequired : OperationKind → Prop
   | .outboundApplicationMessage => True
   | .groupInvitationCreation => True
@@ -408,8 +408,9 @@ inductive TransitionStep : ProfileState → ProfileState → Prop where
           { state with relayAcknowledged := true }
 
   /--
-  An outbound relay receipt is recorded only after the published ciphertext
-  has been released and the relay has accepted its exact idempotency key.
+  An outbound relay receipt is recorded only after the published ciphertext or
+  group-invitation artifacts have been released and the relay has accepted the
+  exact idempotency key.
   -/
   | acknowledgeOutboundDelivery
       (state : ProfileState)
