@@ -759,9 +759,13 @@ impl MlsClient<SqliteMlsProvider> {
             if record.consumed {
                 Ok(OperationOutcome::AlreadyCompleted)
             } else {
-                Ok(OperationOutcome::Pending(record.result.ok_or_else(|| {
-                    MlsClientError::new("pending KeyPackage operation has no recoverable result")
-                })?))
+                Ok(OperationOutcome::Pending(record.result.ok_or_else(
+                    || {
+                        MlsClientError::new(
+                            "pending KeyPackage operation has no recoverable result",
+                        )
+                    },
+                )?))
             }
         })
     }
